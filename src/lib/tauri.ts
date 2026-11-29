@@ -1,0 +1,148 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import type {
+  AiCard,
+  AiGeneratedDraft,
+  AiGenerateRequest,
+  AppSettings,
+  AudioState,
+  BackupSnapshotInfo,
+  CalendarEvent,
+  ClipboardItem,
+  DesktopEntry,
+  DockItem,
+  FenceItemLink,
+  FullWorkspaceState,
+  LayoutPreset,
+  RunningWindowItem,
+  SearchResultItem,
+  SystemSpecialIcons,
+  SystemTelemetry,
+  SystemTrayApp,
+  TodoItem,
+  WidgetRecord,
+} from "../types";
+
+export const isTauri = (): boolean =>
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export function getWindowLabel(): string {
+  if (!isTauri()) return "desktop";
+  try {
+    return getCurrentWindow().label;
+  } catch {
+    return "desktop";
+  }
+}
+
+export function buildMediaUrl(localFilePath: string): string {
+  return `http://dgmedia.localhost/?path=${encodeURIComponent(localFilePath)}`;
+}
+
+export const api = {
+  getWorkspaceState: () => invoke<FullWorkspaceState>("get_workspace_state"),
+  saveSettings: (settings: AppSettings) => invoke<void>("save_settings", { settings }),
+  upsertWidget: (widget: WidgetRecord) => invoke<void>("upsert_widget", { widget }),
+  deleteWidget: (id: string) => invoke<void>("delete_widget", { id }),
+  saveFenceItems: (items: FenceItemLink[]) => invoke<void>("save_fence_items", { items }),
+  scanDesktopItems: () => invoke<DesktopEntry[]>("scan_desktop_items"),
+  scanFolderPortal: (dirPath: string) => invoke<DesktopEntry[]>("scan_folder_portal", { dirPath }),
+  inspectSingleFile: (filePath: string) => invoke<DesktopEntry>("inspect_single_file", { filePath }),
+  launchTarget: (target: string, runAsAdmin = false) =>
+    invoke<void>("launch_target", { target, runAsAdmin }),
+  openSafeUrl: (url: string) => invoke<void>("open_safe_url", { url }),
+  revealInExplorer: (path: string) => invoke<void>("reveal_in_explorer", { path }),
+  upsertTodo: (todo: TodoItem) => invoke<void>("upsert_todo", { todo }),
+  deleteTodo: (id: string) => invoke<void>("delete_todo", { id }),
+  upsertCalendarEvent: (event: CalendarEvent) => invoke<void>("upsert_calendar_event", { event }),
+  deleteCalendarEvent: (id: string) => invoke<void>("delete_calendar_event", { id }),
+  saveDockItems: (items: DockItem[]) => invoke<void>("save_dock_items", { items }),
+  upsertAiCard: (card: AiCard) => invoke<void>("upsert_ai_card", { card }),
+  deleteAiCard: (id: string) => invoke<void>("delete_ai_card", { id }),
+  setCardKv: (cardId: string, key: string, value: any) =>
+    invoke<void>("set_card_kv", { cardId, key, value }),
+  aiGenerateCard: (request: AiGenerateRequest) =>
+    invoke<AiGeneratedDraft>("ai_generate_card", { request }),
+  searchSpotlight: (query: string) => invoke<SearchResultItem[]>("search_spotlight", { query }),
+  getSystemTelemetry: () => invoke<SystemTelemetry>("get_system_telemetry"),
+  toggleSearchWindow: () => invoke<void>("toggle_search_window"),
+  hideSearchWindow: () => invoke<void>("hide_search_window"),
+  triggerDesktopAction: (action: string) => invoke<void>("trigger_desktop_action", { action }),
+  createLocalSnapshot: (label?: string) =>
+    invoke<BackupSnapshotInfo>("create_local_snapshot", { label: label ?? null }),
+  listLocalSnapshots: () => invoke<BackupSnapshotInfo[]>("list_local_snapshots"),
+  exportBackupToFile: (filePath: string) =>
+    invoke<number>("export_backup_to_file", { filePath }),
+  importBackupFromFile: (filePath: string) =>
+    invoke<FullWorkspaceState>("import_backup_from_file", { filePath }),
+  getDataDirectory: () => invoke<string>("get_data_directory"),
+  setNativeDesktopIcons: (visible: boolean) =>
+    invoke<boolean>("set_native_desktop_icons", { visible }),
+  getWorkArea: () => invoke<[number, number, number, number]>("get_work_area"),
+  upsertLayoutPreset: (preset: LayoutPreset) =>
+    invoke<void>("upsert_layout_preset", { preset }),
+  deleteLayoutPreset: (id: string) => invoke<void>("delete_layout_preset", { id }),
+  replaceAllWidgets: (widgets: WidgetRecord[]) =>
+    invoke<void>("replace_all_widgets", { widgets }),
+  getSystemSpecialIcons: () => invoke<SystemSpecialIcons>("get_system_special_icons"),
+  listSystemTrayApps: () => invoke<SystemTrayApp[]>("list_system_tray_apps"),
+  activateSystemTrayApp: (pid: number, exePath: string) =>
+    invoke<void>("activate_system_tray_app", { pid, exePath }),
+  triggerWindowsSystemPanel: (
+    panel: "tray" | "quick_settings" | "notifications" | "sound" | "network" | "this_pc" | "recycle_bin"
+  ) => invoke<void>("trigger_windows_system_panel", { panel }),
+  listRunningWindows: () => invoke<RunningWindowItem[]>("list_running_windows"),
+  toggleRunningWindow: (hwnd: number) => invoke<void>("toggle_running_window", { hwnd }),
+  minimizeRunningWindow: (hwnd: number) => invoke<void>("minimize_running_window", { hwnd }),
+  closeRunningWindow: (hwnd: number) => invoke<void>("close_running_window", { hwnd }),
+  getAudioState: () => invoke<AudioState>("get_audio_state"),
+  setMasterVolume: (volume: number) => invoke<AudioState>("set_master_volume", { volume }),
+  setMasterMute: (muted: boolean) => invoke<AudioState>("set_master_mute", { muted }),
+  sendMediaKey: (action: "prev" | "play_pause" | "next") =>
+    invoke<void>("send_media_key", { action }),
+  runPowerAction: (
+    action: "lock" | "sleep_display" | "taskmgr" | "settings" | "tray" | string
+  ) => invoke<void>("run_power_action", { action }),
+  openInTerminal: (dirPath: string) => invoke<void>("open_in_terminal", { dirPath }),
+  listClipboardHistory: () => invoke<ClipboardItem[]>("list_clipboard_history"),
+  copyClipboardText: (text: string) => invoke<void>("copy_clipboard_text", { text }),
+  toggleClipboardPin: (id: string) => invoke<boolean>("toggle_clipboard_pin", { id }),
+  deleteClipboardItem: (id: string) => invoke<void>("delete_clipboard_item", { id }),
+  clearClipboardHistory: () => invoke<void>("clear_clipboard_history"),
+
+  pickFile: async (options: {
+    title?: string;
+    directory?: boolean;
+    filters?: { name: string; extensions: string[] }[];
+  }): Promise<string | null> => {
+    if (!isTauri()) return null;
+    const res = await openDialog({
+      title: options.title,
+      directory: options.directory ?? false,
+      multiple: false,
+      filters: options.filters,
+    });
+    return typeof res === "string" ? res : null;
+  },
+
+  pickSaveFile: async (options: {
+    title?: string;
+    defaultPath?: string;
+    filters?: { name: string; extensions: string[] }[];
+  }): Promise<string | null> => {
+    if (!isTauri()) return null;
+    const res = await saveDialog({
+      title: options.title,
+      defaultPath: options.defaultPath,
+      filters: options.filters,
+    });
+    return typeof res === "string" ? res : null;
+  },
+
+  onEvent: <T,>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> => {
+    if (!isTauri()) return Promise.resolve(() => {});
+    return listen<T>(event, (e) => cb(e.payload));
+  },
+};

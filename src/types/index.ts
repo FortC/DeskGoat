@@ -1,0 +1,268 @@
+export interface WallpaperConfig {
+  mode: "preset" | "image" | "video" | string;
+  presetId: string;
+  filePath: string | null;
+  fit: "cover" | "contain" | "fill" | string;
+  dim: number;
+  blur: number;
+  volume: number;
+  playbackRate: number;
+  autoPauseFullscreen: boolean;
+  autoPauseBattery: boolean;
+}
+
+export interface AiProviderConfig {
+  provider: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  temperature: number;
+}
+
+export interface AppSettings {
+  desktopMode: "desktop" | "windowed" | string;
+  taskbarMode: "block" | "autohide" | "show" | string;
+  hideNativeIcons: boolean;
+  snapToGrid: boolean;
+  gridSize: number;
+  layoutLocked: boolean;
+  autoStart: boolean;
+  dockVisible: boolean;
+  dockPosition: "bottom" | "top" | "left" | "right" | string;
+  dockAutoHide: boolean;
+  searchShortcut: string;
+  autoBackup: boolean;
+  glassBlur: number;
+  accentColor: string;
+  showTopBar: boolean;
+  themeStyle: "spatial" | "obsidian" | "frost" | string;
+  glassOpacity: number;
+  glassSaturation: number;
+  widgetRadius: number;
+  depthFocus: boolean;
+  specularGlow: boolean;
+  frostedGrain: boolean;
+  elevationDepth: number;
+  autoThemeSchedule?: boolean;
+  wallpaper: WallpaperConfig;
+  ai: AiProviderConfig;
+}
+
+export interface DesktopEntry {
+  id: string;
+  name: string;
+  path: string;
+  ext: string;
+  isDir: boolean;
+  category: string;
+  iconUrl: string | null;
+  sizeBytes: number;
+  modifiedTs: number;
+  entryType: "file" | "url" | "command" | string;
+}
+
+export type WidgetType =
+  | "fence"
+  | "custom_box"
+  | "folder_portal"
+  | "todo"
+  | "calendar"
+  | "ai_card";
+
+export interface WidgetRecord {
+  id: string;
+  widgetType: WidgetType | string;
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  zIndex: number;
+  collapsed: boolean;
+  locked: boolean;
+  visible: boolean;
+  config: Record<string, any>;
+}
+
+export interface FenceItemLink {
+  id: string;
+  widgetId: string;
+  name: string;
+  target: string;
+  itemType: "file" | "url" | "command" | string;
+  category: string;
+  iconUrl: string | null;
+  sortOrder: number;
+}
+
+export interface TodoItem {
+  id: string;
+  title: string;
+  note: string;
+  done: boolean;
+  priority: "high" | "medium" | "low" | string;
+  dueDate: string | null;
+  tag: string;
+  createdAt: number;
+  completedAt: number | null;
+}
+
+export interface CalendarEvent {
+  id: string;
+  date: string;
+  title: string;
+  time: string | null;
+  color: string;
+  note: string;
+}
+
+export interface DockItem {
+  id: string;
+  name: string;
+  target: string;
+  itemType: "app" | "url" | "action" | string;
+  iconUrl: string | null;
+  badgeColor: string | null;
+  sortOrder: number;
+}
+
+export interface AiCard {
+  id: string;
+  title: string;
+  description: string;
+  stylePreset: string;
+  prompt: string;
+  html: string;
+  css: string;
+  js: string;
+  defaultW: number;
+  defaultH: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LayoutPreset {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: number;
+  widgets: WidgetRecord[];
+  wallpaper?: WallpaperConfig | null;
+}
+
+export interface SystemTelemetry {
+  cpuUsage: number;
+  memoryUsedGb: number;
+  memoryTotalGb: number;
+  memoryPercent: number;
+  netRxKbps: number;
+  netTxKbps: number;
+  diskUsedPercent: number;
+  batteryPercent: number | null;
+  onBattery: boolean;
+  mediaPaused: boolean;
+  pauseReason: string | null;
+  appMemoryMb: number;
+  uptimeSecs: number;
+}
+
+export interface SearchResultItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  kind:
+    | "app"
+    | "file"
+    | "folder"
+    | "todo"
+    | "card"
+    | "calc"
+    | "web"
+    | "action"
+    | "create_todo"
+    | "window"
+    | "clipboard"
+    | "sys_action"
+    | "info"
+    | string;
+  target: string;
+  iconUrl: string | null;
+  score: number;
+}
+
+export interface AiGenerateRequest {
+  prompt: string;
+  stylePreset: string;
+  existingCard?: AiCard | null;
+  providerOverride?: AiProviderConfig | null;
+}
+
+export interface AiGeneratedDraft {
+  title: string;
+  description: string;
+  html: string;
+  css: string;
+  js: string;
+  defaultW: number;
+  defaultH: number;
+}
+
+export interface FullWorkspaceState {
+  settings: AppSettings;
+  widgets: WidgetRecord[];
+  fenceItems: FenceItemLink[];
+  todos: TodoItem[];
+  calendarEvents: CalendarEvent[];
+  dockItems: DockItem[];
+  aiCards: AiCard[];
+  cardKv: Record<string, Record<string, any>>;
+  layoutPresets?: LayoutPreset[];
+}
+
+export interface BackupSnapshotInfo {
+  filename: string;
+  path: string;
+  sizeBytes: number;
+  createdAt: number;
+}
+
+export interface SystemTrayApp {
+  id: string;
+  name: string;
+  tooltip: string;
+  exePath: string;
+  pid: number;
+  promoted: boolean;
+  iconUrl: string | null;
+}
+
+export interface SystemSpecialIcons {
+  thisPc: string | null;
+  recycleBin: string | null;
+}
+
+export interface RunningWindowItem {
+  hwnd: number;
+  pid: number;
+  title: string;
+  appName: string;
+  exePath: string;
+  iconUrl: string | null;
+  isActive: boolean;
+  isMinimized: boolean;
+}
+
+export interface ClipboardItem {
+  id: string;
+  content: string;
+  preview: string;
+  charCount: number;
+  pinned: boolean;
+  createdAt: number;
+}
+
+export interface AudioState {
+  volume: number;
+  muted: boolean;
+  available: boolean;
+}

@@ -1,0 +1,29 @@
+# Dependencies & Build Artifacts
+node_modules/
+dist/
+src-tauri/target/
+release-package/
+
+# Local publish config & sensitive files
+.easy-publish.json
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+servers.json
+
+# IDE & Editor
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# Local data & logs
+*.db
+*.db-wal
+*.db-shm
+*.log
+.DS_Store
+Thumbs.db

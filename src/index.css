@@ -1,0 +1,221 @@
+@import "tailwindcss";
+
+:root {
+  --dg-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "PingFang SC", "Helvetica Neue", "Segoe UI Variable", "Microsoft YaHei UI",
+    system-ui, sans-serif;
+
+  /* Default: Authentic macOS Light Frosted Porcelain Glass (zero AI purple-cyan tint!) */
+  --dg-glass-opacity: 0.76;
+  --dg-glass-blur: 24px;
+  --dg-glass-sat: 180%;
+  --dg-depth: 1;
+
+  --dg-fg: #1d1d1f;
+  --dg-fg-sec: #515154;
+  --dg-fg-muted: #86868b;
+  --dg-accent: #007aff;
+  --dg-accent-soft: rgba(0, 122, 255, 0.13);
+  --dg-accent-fg: #0066d6;
+
+  --dg-glass-bg: rgba(246, 247, 249, var(--dg-glass-opacity));
+  --dg-glass-strong-bg: rgba(246, 246, 248, 0.92);
+  --dg-header-bg: rgba(235, 236, 240, 0.56);
+  --dg-menubar-bg: rgba(248, 248, 250, 0.76);
+  --dg-dock-bg: rgba(244, 245, 248, 0.66);
+  --dg-border: rgba(255, 255, 255, 0.72);
+  --dg-outline: rgba(0, 0, 0, 0.12);
+  --dg-divider: rgba(0, 0, 0, 0.08);
+  --dg-subtle: rgba(0, 0, 0, 0.05);
+  --dg-hover: rgba(0, 0, 0, 0.08);
+  --dg-active-pill-bg: #ffffff;
+  --dg-active-pill-fg: #1d1d1f;
+  --dg-input-bg: rgba(255, 255, 255, 0.72);
+  --dg-input-border: rgba(0, 0, 0, 0.12);
+  --dg-scroll-thumb: rgba(0, 0, 0, 0.18);
+  --dg-scroll-thumb-hover: rgba(0, 0, 0, 0.34);
+  --dg-specular-top: rgba(255, 255, 255, 0.92);
+  --dg-shadow-a: rgba(0, 0, 0, 0.14);
+  --dg-shadow-b: rgba(0, 0, 0, 0.24);
+  --dg-switch-off: rgba(0, 0, 0, 0.16);
+  color-scheme: light;
+}
+
+/* macOS Clear Frosted Glass — airy ultra-translucent light porcelain */
+.dg-theme-macos-clear {
+  --dg-glass-bg: rgba(252, 252, 254, calc(var(--dg-glass-opacity) - 0.18));
+  --dg-header-bg: rgba(248, 249, 251, 0.36);
+  --dg-menubar-bg: rgba(250, 250, 252, 0.58);
+  --dg-dock-bg: rgba(250, 250, 252, 0.52);
+  --dg-border: rgba(255, 255, 255, 0.8);
+  --dg-outline: rgba(0, 0, 0, 0.1);
+  color-scheme: light;
+}
+
+/* macOS Graphite Dark — Pure Neutral Apple Space Gray (#202023, ZERO blue/purple AI slop!) */
+.dg-theme-macos-dark {
+  --dg-fg: #f5f5f7;
+  --dg-fg-sec: #b4b4b9;
+  --dg-fg-muted: #86868b;
+  --dg-accent: #0a84ff;
+  --dg-accent-soft: rgba(10, 132, 255, 0.22);
+  --dg-accent-fg: #409cff;
+
+  --dg-glass-bg: rgba(34, 34, 37, var(--dg-glass-opacity));
+  --dg-glass-strong-bg: rgba(32, 32, 35, 0.92);
+  --dg-header-bg: rgba(44, 44, 48, 0.58);
+  --dg-menubar-bg: rgba(30, 30, 33, 0.76);
+  --dg-dock-bg: rgba(38, 38, 41, 0.72);
+  --dg-border: rgba(255, 255, 255, 0.14);
+  --dg-outline: rgba(0, 0, 0, 0.55);
+  --dg-divider: rgba(255, 255, 255, 0.09);
+  --dg-subtle: rgba(255, 255, 255, 0.07);
+  --dg-hover: rgba(255, 255, 255, 0.12);
+  --dg-active-pill-bg: rgba(255, 255, 255, 0.18);
+  --dg-active-pill-fg: #ffffff;
+  --dg-input-bg: rgba(0, 0, 0, 0.28);
+  --dg-input-border: rgba(255, 255, 255, 0.14);
+  --dg-scroll-thumb: rgba(255, 255, 255, 0.2);
+  --dg-scroll-thumb-hover: rgba(255, 255, 255, 0.36);
+  --dg-specular-top: rgba(255, 255, 255, 0.22);
+  --dg-shadow-a: rgba(0, 0, 0, 0.36);
+  --dg-shadow-b: rgba(0, 0, 0, 0.58);
+  --dg-switch-off: rgba(255, 255, 255, 0.2);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  font-family: var(--dg-font);
+  color: var(--dg-fg);
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.dg-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.dg-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dg-scroll::-webkit-scrollbar-thumb {
+  background: var(--dg-scroll-thumb);
+  border-radius: 9999px;
+}
+.dg-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--dg-scroll-thumb-hover);
+}
+
+/* Authentic macOS Window & Widget Glass Material */
+.dg-glass {
+  background: var(--dg-glass-bg);
+  border: 1px solid var(--dg-border);
+  box-shadow:
+    0 0 0 0.5px var(--dg-outline),
+    0 calc(4px * var(--dg-depth)) calc(14px * var(--dg-depth)) -2px var(--dg-shadow-a),
+    0 calc(20px * var(--dg-depth)) calc(48px * var(--dg-depth)) -12px var(--dg-shadow-b),
+    inset 0 1px 0 var(--dg-specular-top);
+}
+
+.dg-glass-strong {
+  background: var(--dg-glass-strong-bg);
+  border: 1px solid var(--dg-border);
+  box-shadow:
+    0 0 0 0.5px var(--dg-outline),
+    0 12px 32px -6px var(--dg-shadow-a),
+    0 32px 76px -14px var(--dg-shadow-b),
+    inset 0 1px 0 var(--dg-specular-top);
+}
+
+/* Classic macOS Translucent Menu Bar (uses zero-GPU baked frosted texture on static wallpapers!) */
+.dg-menubar {
+  background-color: var(--dg-menubar-bg);
+  border-bottom: 1px solid var(--dg-divider);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+}
+html[data-frosted-baked="1"] .dg-menubar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-image: linear-gradient(var(--dg-menubar-bg), var(--dg-menubar-bg)), var(--dg-frosted-wall, none);
+  background-size: 100% 100%, 100vw 100vh;
+  background-position: 0 0, 0 0;
+  background-repeat: no-repeat, no-repeat;
+}
+
+/* Authentic macOS Translucent Dock Shelf */
+.dg-dock-glass {
+  background: var(--dg-dock-bg);
+  border: 1px solid var(--dg-border);
+  box-shadow:
+    0 0 0 0.5px var(--dg-outline),
+    0 16px 40px -10px rgba(0, 0, 0, 0.34),
+    0 4px 12px -2px rgba(0, 0, 0, 0.16),
+    inset 0 1px 0 var(--dg-specular-top);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+}
+
+.dg-pill-glass {
+  background: var(--dg-glass-strong-bg);
+  border: 1px solid var(--dg-border);
+  box-shadow:
+    0 0 0 0.5px var(--dg-outline),
+    0 10px 28px -6px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 var(--dg-specular-top);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}
+
+/* Lightweight zero-filter glass specular micro-finish (avoids heavy SVG feTurbulence VRAM cost) */
+.dg-grain::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, transparent 18%);
+  border-radius: inherit;
+  z-index: 1;
+}
+
+.dg-spring {
+  transition:
+    transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 200ms ease,
+    opacity 160ms ease;
+}
+
+.dg-stage-depth {
+  transition:
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dg-stage-receded {
+  transform: scale(0.98);
+  filter: blur(5px) brightness(0.92);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+input,
+textarea {
+  user-select: text;
+}

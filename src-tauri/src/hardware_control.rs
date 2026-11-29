@@ -1,0 +1,212 @@
+//! Native Windows Core Audio Master Volume, Media Transport, Power Controls & Developer Terminal Bridge.
+//!
+//! Uses official Win32 COM Core Audio (`IMMDeviceEnumerator` + `IAudioEndpointVolume`) for zero-latency
+//! real system volume & mute control, `SendInput` for media keys, and `LockWorkStation` / `SC_MONITORPOWER`
+//! for macOS-style Control Center session actions.
+
+use crate::models::AudioState;
+
+#[cfg(target_os = "windows")]
+mod win_hw {
+    use super::*;
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::null_mut;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+    use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::System::Shutdown::LockWorkStation;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+        VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK,
+    };
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        PostMessageW, HWND_BROADCAST, SC_MONITORPOWER, SW_SHOWNORMAL, WM_SYSCOMMAND,
+    };
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    unsafe fn with_default_endpoint_volume<F, R>(f: F) -> Option<R>
+    where
+        F: FnOnce(&IAudioEndpointVolume) -> Option<R>,
+    {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        let vol: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
+        f(&vol)
+    }
+
+    pub fn get_audio_state() -> AudioState {
+        unsafe {
+            with_default_endpoint_volume(|vol| {
+                let scalar = vol.GetMasterVolumeLevelScalar().ok()?;
+                let muted = vol.GetMute().ok()?.as_bool();
+                Some(AudioState {
+                    volume: (scalar.clamp(0.0, 1.0) * 100.0).round() as u8,
+                    muted,
+                    available: true,
+                })
+            })
+            .unwrap_or(AudioState {
+                volume: 50,
+                muted: false,
+                available: false,
+            })
+        }
+    }
+
+    pub fn set_master_volume(volume_pct: u8) -> AudioState {
+        let clamped = (volume_pct.min(100) as f32) / 100.0;
+        unsafe {
+            let _ = with_default_endpoint_volume(|vol| {
+                let _ = vol.SetMasterVolumeLevelScalar(clamped, std::ptr::null());
+                if volume_pct > 0 {
+                    let _ = vol.SetMute(false, std::ptr::null());
+                }
+                Some(())
+            });
+        }
+        get_audio_state()
+    }
+
+    pub fn set_master_mute(muted: bool) -> AudioState {
+        unsafe {
+            let _ = with_default_endpoint_volume(|vol| {
+                let _ = vol.SetMute(muted, std::ptr::null());
+                Some(())
+            });
+        }
+        get_audio_state()
+    }
+
+    pub fn send_media_key(action: &str) {
+        let vk = match action {
+            "prev" => VK_MEDIA_PREV_TRACK,
+            "next" => VK_MEDIA_NEXT_TRACK,
+            _ => VK_MEDIA_PLAY_PAUSE,
+        };
+        unsafe {
+            let make = |k: VIRTUAL_KEY, up: bool| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: k,
+                        dwFlags: if up {
+                            KEYEVENTF_KEYUP
+                        } else {
+                            Default::default()
+                        },
+                        ..Default::default()
+                    },
+                },
+            };
+            let inputs = [make(vk, false), make(vk, true)];
+            let _ = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+
+    pub fn run_power_action(action: &str) -> Result<(), String> {
+        unsafe {
+            match action {
+                "lock" => {
+                    LockWorkStation().map_err(|e| format!("锁屏失败: {e}"))?;
+                    Ok(())
+                }
+                "sleep_display" => {
+                    // Turn off display cleanly without putting PC into deep suspend
+                    let _ = PostMessageW(
+                        HWND_BROADCAST,
+                        WM_SYSCOMMAND,
+                        WPARAM(SC_MONITORPOWER as usize),
+                        LPARAM(2),
+                    );
+                    Ok(())
+                }
+                "taskmgr" => crate::win32_desktop::shell_open("taskmgr.exe", false),
+                "settings" => crate::win32_desktop::shell_open("ms-settings:", false),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    pub fn open_in_terminal(dir_path: &str) -> Result<(), String> {
+        let trimmed = dir_path.trim();
+        if trimmed.is_empty() {
+            return Err("目录路径为空".to_string());
+        }
+        // Prefer Windows Terminal (`wt.exe -d "<path>"`), cleanly falling back to `cmd.exe`
+        let verb_w = to_wide("open");
+        let wt_w = to_wide("wt.exe");
+        let wt_args = format!("-d \"{}\"", trimmed);
+        let wt_args_w = to_wide(&wt_args);
+        unsafe {
+            let res = ShellExecuteW(
+                HWND(null_mut()),
+                PCWSTR(verb_w.as_ptr()),
+                PCWSTR(wt_w.as_ptr()),
+                PCWSTR(wt_args_w.as_ptr()),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            );
+            if (res.0 as isize) > 32 {
+                return Ok(());
+            }
+            let cmd_w = to_wide("cmd.exe");
+            let dir_w = to_wide(trimmed);
+            let res2 = ShellExecuteW(
+                HWND(null_mut()),
+                PCWSTR(verb_w.as_ptr()),
+                PCWSTR(cmd_w.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR(dir_w.as_ptr()),
+                SW_SHOWNORMAL,
+            );
+            if (res2.0 as isize) <= 32 {
+                return Err(format!("无法在目录打开终端: {}", trimmed));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub use win_hw::*;
+
+#[cfg(not(target_os = "windows"))]
+pub fn get_audio_state() -> AudioState {
+    AudioState {
+        volume: 50,
+        muted: false,
+        available: false,
+    }
+}
+#[cfg(not(target_os = "windows"))]
+pub fn set_master_volume(_volume_pct: u8) -> AudioState {
+    get_audio_state()
+}
+#[cfg(not(target_os = "windows"))]
+pub fn set_master_mute(_muted: bool) -> AudioState {
+    get_audio_state()
+}
+#[cfg(not(target_os = "windows"))]
+pub fn send_media_key(_action: &str) {}
+#[cfg(not(target_os = "windows"))]
+pub fn run_power_action(_action: &str) -> Result<(), String> {
+    Ok(())
+}
+#[cfg(not(target_os = "windows"))]
+pub fn open_in_terminal(_dir_path: &str) -> Result<(), String> {
+    Ok(())
+}
