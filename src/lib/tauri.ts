@@ -184,4 +184,7 @@ export const api = {
     if (!isTauri()) return Promise.resolve(() => {});
     return listen<T>(event, (e) => cb(e.payload));
   },
+
+  setDockMenuExpanded: (expanded: boolean) =>
+    isTauri() ? invoke<void>("set_dock_menu_expanded", { expanded }) : Promise.resolve(),
 };

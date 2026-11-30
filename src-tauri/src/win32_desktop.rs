@@ -42,6 +42,11 @@ static DOCK_RECT_T: AtomicI32 = AtomicI32::new(0);
 static DOCK_RECT_R: AtomicI32 = AtomicI32::new(0);
 static DOCK_RECT_B: AtomicI32 = AtomicI32::new(0);
 static DOCK_DPI_X100: AtomicI32 = AtomicI32::new(100);
+static DOCK_MENU_EXPANDED: AtomicBool = AtomicBool::new(false);
+
+pub const DOCK_LOGICAL_WIDTH: i32 = 1860;
+pub const DOCK_COMPACT_HEIGHT: i32 = 134;
+pub const DOCK_MENU_EXPANDED_HEIGHT: i32 = 340;
 
 fn now_millis() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -776,6 +781,16 @@ mod win_impl {
         }
     }
 
+    pub fn set_dock_menu_expanded(hwnd_raw: isize, position: &str, expanded: bool) {
+        DOCK_MENU_EXPANDED.store(expanded, Ordering::SeqCst);
+        let h = if expanded {
+            DOCK_MENU_EXPANDED_HEIGHT
+        } else {
+            DOCK_COMPACT_HEIGHT
+        };
+        position_dock_window(hwnd_raw, position, DOCK_LOGICAL_WIDTH, h);
+    }
+
     pub fn is_native_standby() -> bool {
         NATIVE_STANDBY_MODE.load(Ordering::Relaxed)
     }
@@ -827,6 +842,9 @@ mod win_impl {
     }
 
     pub fn is_dock_occluded_by_app() -> bool {
+        if DOCK_MENU_EXPANDED.load(Ordering::Relaxed) {
+            return false;
+        }
         unsafe {
             let fg = GetForegroundWindow();
             if fg.0.is_null() || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
@@ -1082,7 +1100,7 @@ mod win_impl {
                     unread_count: 0,
                     is_flashing: false,
                 });
-                if results.len() >= 12 {
+                if results.len() >= 28 {
                     break;
                 }
             }
@@ -1442,6 +1460,8 @@ pub fn apply_windowed_mode(_hwnd_raw: isize) {}
 pub fn ensure_desktop_pinned() {}
 #[cfg(not(target_os = "windows"))]
 pub fn position_dock_window(_hwnd_raw: isize, _position: &str, _width: i32, _height: i32) {}
+#[cfg(not(target_os = "windows"))]
+pub fn set_dock_menu_expanded(_hwnd_raw: isize, _position: &str, _expanded: bool) {}
 #[cfg(not(target_os = "windows"))]
 pub fn show_dock_no_activate() {}
 #[cfg(not(target_os = "windows"))]

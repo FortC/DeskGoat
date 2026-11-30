@@ -5,6 +5,16 @@ All notable changes to **DeskGoat** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/).
 
+## [1.2.1] - 2026-11-30
+
+### Fixed & Improved
+- **彻底修复全局右键菜单显示不全 / 被截断问题**：
+  - **Dock 栏右键菜单动态扩高**：打开 Dock 任意右键菜单时原生动态扩展 Dock 窗口净空（`134px` ↔ `340px`），关闭 / 按 `Esc` / 失焦后瞬间回缩，零截断且平时零额外点击拦截；同步隐藏悬停提示避免重叠，并支持水平防溢出与顶部/底部双停靠方向自适应。
+  - **桌面格子与空白桌面右键菜单全局 Portal + 视口防溢出**：新增通用 `ContextMenuPortal` 组件挂载至 `document.body`，彻底突破桌面格子 `transform` 与 `overflow: hidden` 裁剪限制，靠近屏幕底部或右侧右键时自动向上/向左翻转完整展示。
+- **大幅扩充底部中间 Dock「驻留应用」容量与自适应排版**：
+  - Dock 窗口最大逻辑宽度由 `1200px` 提升至 `1860px`（按显示器宽度自动钳制不溢出）；运行中窗口上限由 `6` 个提升至 `18` 个（Rust 枚举上限 `12` → `28`）。
+  - 底部中间区域新增**后台托盘驻留应用**展示（最多 `10` 个，去重后优先置前未读消息应用），微信、新点即时通讯、QQ、企业微信等最小化至托盘后仍常驻 Dock 底部中间，单击直达唤出、右键支持直接固定到 Dock；当图标超过 22 / 30 个时自动微调图标密度与间距，容纳更多驻留应用而不拥挤。
+
 ## [1.2.0] - 2026-11-30
 
 ### Added

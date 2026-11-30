@@ -51,6 +51,7 @@ import {
 } from "lucide-react";
 import { useDeskStore } from "../../store/useDeskStore";
 import { WallpaperLayer } from "./WallpaperLayer";
+import { ContextMenuPortal } from "../common/ContextMenuPortal";
 import { FenceWidget } from "./FenceWidget";
 import { TodoWidget } from "./TodoWidget";
 import { CalendarWidget } from "./CalendarWidget";
@@ -508,7 +509,7 @@ export const DesktopApp: React.FC = () => {
               </button>
 
               {systemMenuOpen && (
-                <div className="absolute top-8 left-0 w-[308px] rounded-[16px] dg-glass-strong backdrop-blur-2xl p-2.5 shadow-2xl flex flex-col gap-2 z-[1300] text-[var(--dg-fg)]">
+                <div className="absolute top-8 left-0 w-[308px] max-h-[calc(100vh-46px)] overflow-y-auto dg-scroll rounded-[16px] dg-glass-strong backdrop-blur-2xl p-2.5 shadow-2xl flex flex-col gap-2 z-[1300] text-[var(--dg-fg)]">
                   {/* Account Header Card */}
                   <div className="px-2.5 py-2 rounded-[12px] bg-[var(--dg-subtle)] border border-[var(--dg-divider)] flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#007AFF] to-[#5856D6] flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-xs">
@@ -1548,11 +1549,13 @@ export const DesktopApp: React.FC = () => {
           })}
       </main>
 
-      {/* Blank Desktop macOS Context Menu */}
+      {/* Blank Desktop macOS Context Menu (viewport-clamped, zero bottom/right clipping!) */}
       {blankMenu && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          style={{ position: "fixed", left: blankMenu.x, top: blankMenu.y, zIndex: 1500 }}
+        <ContextMenuPortal
+          x={blankMenu.x}
+          y={blankMenu.y}
+          onClose={() => setBlankMenu(null)}
+          zIndex={1500}
           className="w-52 rounded-[14px] dg-glass-strong backdrop-blur-2xl p-1.5 text-xs text-[var(--dg-fg)] shadow-2xl"
         >
           <button
@@ -1648,7 +1651,7 @@ export const DesktopApp: React.FC = () => {
           >
             <Settings className="w-3.5 h-3.5" /> 系统偏好设置与备份
           </button>
-        </div>
+        </ContextMenuPortal>
       )}
 
       {/* Zero-Extra-Process AI Desktop Pet Companion */}

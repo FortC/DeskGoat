@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { WidgetFrame } from "./WidgetFrame";
+import { ContextMenuPortal } from "../common/ContextMenuPortal";
 import { useDeskStore } from "../../store/useDeskStore";
 import { api, isTauri } from "../../lib/tauri";
 import type { DesktopEntry, FenceItemLink, WidgetRecord } from "../../types";
@@ -615,11 +616,12 @@ export const FenceWidget: React.FC<FenceWidgetProps> = ({ widget }) => {
         )}
       </div>
 
-      {/* macOS Frosted Context Menu */}
+      {/* macOS Frosted Context Menu (Portaled to document.body + viewport-clamped, zero clipping!) */}
       {ctxMenu && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          style={{ position: "fixed", left: ctxMenu.x, top: ctxMenu.y, zIndex: 9999 }}
+        <ContextMenuPortal
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          onClose={() => setCtxMenu(null)}
           className="w-48 rounded-[14px] dg-glass-strong backdrop-blur-2xl p-1.5 text-xs text-[var(--dg-fg)] shadow-2xl"
         >
           <button
@@ -711,7 +713,7 @@ export const FenceWidget: React.FC<FenceWidgetProps> = ({ widget }) => {
               <Trash2 className="w-3.5 h-3.5" /> 从格子移除
             </button>
           )}
-        </div>
+        </ContextMenuPortal>
       )}
     </WidgetFrame>
   );

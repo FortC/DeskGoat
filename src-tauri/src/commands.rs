@@ -108,8 +108,8 @@ pub fn save_settings(
                 win32_desktop::position_dock_window(
                     hwnd.0 as isize,
                     &settings.dock_position,
-                    1200,
-                    134,
+                    win32_desktop::DOCK_LOGICAL_WIDTH,
+                    win32_desktop::DOCK_COMPACT_HEIGHT,
                 );
             }
             if !settings.dock_auto_hide || !win32_desktop::is_dock_occluded_by_app() {
@@ -915,4 +915,15 @@ pub async fn ai_pet_chat(
         state.settings.read().ai.clone()
     };
     chat_with_pet(&app, &cfg, &request).await
+}
+
+#[tauri::command]
+pub fn set_dock_menu_expanded(app: AppHandle, state: State<'_, AppState>, expanded: bool) {
+    if let Some(dock) = app.get_webview_window("dock") {
+        let pos = state.settings.read().dock_position.clone();
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = dock.hwnd() {
+            win32_desktop::set_dock_menu_expanded(hwnd.0 as isize, &pos, expanded);
+        }
+    }
 }

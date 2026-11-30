@@ -313,6 +313,7 @@ pub fn run() {
             commands::list_unread_alerts,
             commands::clear_app_unread,
             commands::clear_all_unread_alerts,
+            commands::set_dock_menu_expanded,
             commands::trigger_demo_unread_alert,
             commands::get_update_cohort,
             commands::check_for_updates,
@@ -342,15 +343,15 @@ pub fn run() {
                 }
             }
 
-            // 2. Configure Floating Spring Dock window (HiDPI logical 1060 x 134 -> zero clipping!)
+            // 2. Configure Floating Spring Dock window (adaptive wide HiDPI logical 1860 x 134)
             if let Some(dock_win) = app.get_webview_window("dock") {
                 #[cfg(target_os = "windows")]
                 if let Ok(hwnd) = dock_win.hwnd() {
                     win32_desktop::position_dock_window(
                         hwnd.0 as isize,
                         &settings.dock_position,
-                        1200,
-                        134,
+                        win32_desktop::DOCK_LOGICAL_WIDTH,
+                        win32_desktop::DOCK_COMPACT_HEIGHT,
                     );
                 }
                 if settings.dock_visible

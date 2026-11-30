@@ -617,7 +617,7 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
     if (dockItems.length === 0 && entries.length > 0) {
       const pinnedApps: DockItem[] = entries
         .filter((e) => !e.isDir && (e.ext === "lnk" || e.ext === "exe"))
-        .slice(0, 6)
+        .slice(0, 10)
         .map((e, idx) => ({
           id: uid(),
           name: e.name,
