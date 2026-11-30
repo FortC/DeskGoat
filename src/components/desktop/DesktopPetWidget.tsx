@@ -520,7 +520,7 @@ export const DesktopPetWidget: React.FC = () => {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           title={`${activePet.name}（单击开启 AI 对话 · 拖动自由摆放）`}
-          className={`w-full h-full cursor-grab active:cursor-grabbing drop-shadow-[0_8px_16px_rgba(0,0,0,0.22)] ${
+          className={`w-full h-full cursor-grab active:cursor-grabbing ${
             hopping ? "dg-pet-hopping" : "dg-pet-breathe"
           }`}
           dangerouslySetInnerHTML={{ __html: activePet.svgMarkup }}
