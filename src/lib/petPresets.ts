@@ -241,6 +241,232 @@ export const BUILTIN_AI_PETS: AiPet[] = [
   <path d="M61.5 70 Q64 76 66.5 70 Z" fill="#FF6B81"/>
 </svg>`,
   },
+  {
+    id: "pet-capy",
+    name: "水豚鲁比 Capy",
+    roleTitle: "情绪稳定解压搭子",
+    personality: "佛系淡定、情绪稳定、顶橘子摸鱼大师",
+    greeting: "呼~ 天大的事也先深呼吸，头顶的橘子可不能掉！",
+    accentColor: "#FF7A00",
+    systemPrompt:
+      "你是桌面宠物「水豚鲁比 Capy」，一只头顶着小橘子、永远情绪稳定的卡皮巴拉。说话松弛治愈、幽默安抚焦虑，帮你从容拆解复杂任务并管理 DeskGoat 桌面。",
+    isBuiltin: true,
+    createdAt: 1700000005,
+    svgMarkup: `<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="capyFur" cx="45%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#D79F6E"/>
+      <stop offset="100%" stop-color="#A66D42"/>
+    </radialGradient>
+    <radialGradient id="capyOrange" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FFB340"/>
+      <stop offset="100%" stop-color="#F26A1B"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="64" cy="116" rx="36" ry="7" fill="rgba(0,0,0,0.16)"/>
+  <ellipse cx="64" cy="92" rx="34" ry="22" fill="url(#capyFur)" stroke="rgba(45,28,16,0.16)" stroke-width="2"/>
+  <ellipse cx="47" cy="110" rx="8" ry="5" fill="#7D4E2D"/>
+  <ellipse cx="81" cy="110" rx="8" ry="5" fill="#7D4E2D"/>
+  <!-- Small round ears -->
+  <circle cx="38" cy="45" r="7.5" fill="#8C5832" stroke="rgba(45,28,16,0.18)" stroke-width="1.6"/>
+  <circle cx="90" cy="45" r="7.5" fill="#8C5832" stroke="rgba(45,28,16,0.18)" stroke-width="1.6"/>
+  <!-- Chunky square-ish Capybara head -->
+  <rect x="33" y="40" width="62" height="44" rx="21" fill="url(#capyFur)" stroke="rgba(45,28,16,0.16)" stroke-width="2"/>
+  <!-- Darker snout -->
+  <ellipse cx="64" cy="68" rx="18" ry="11" fill="#8D5A35"/>
+  <!-- Chill half-closed zen eyes -->
+  <g class="dg-pet-eye">
+    <path d="M44 56 Q49 59 54 56" fill="none" stroke="#2B1A0E" stroke-width="3" stroke-linecap="round"/>
+    <path d="M74 56 Q79 59 84 56" fill="none" stroke="#2B1A0E" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <!-- Nose & chill smile -->
+  <ellipse cx="58" cy="66" rx="2.4" ry="1.8" fill="#3B2314"/>
+  <ellipse cx="70" cy="66" rx="2.4" ry="1.8" fill="#3B2314"/>
+  <path d="M64 68 L64 73 M58 74 Q64 77 70 74" fill="none" stroke="#3B2314" stroke-width="2" stroke-linecap="round"/>
+  <ellipse cx="42" cy="66" rx="5" ry="2.8" fill="#FF9278" opacity="0.5"/>
+  <ellipse cx="86" cy="66" rx="5" ry="2.8" fill="#FF9278" opacity="0.5"/>
+  <!-- Iconic tangerine on head -->
+  <circle cx="64" cy="30" r="12" fill="url(#capyOrange)" stroke="#CC5200" stroke-width="1.5"/>
+  <circle cx="60" cy="26" r="3" fill="#FFE0A6" opacity="0.65"/>
+  <path d="M64 18 C67 11, 76 11, 75 18 C71 20, 66 20, 64 18 Z" fill="#34C759" stroke="#228B3B" stroke-width="1.2"/>
+</svg>`,
+  },
+  {
+    id: "pet-nova",
+    name: "量子章鱼 Nova",
+    roleTitle: "多线程架构小章鱼",
+    personality: "机智博学、多任务并行、脑回路清奇",
+    greeting: "八只触手已就绪！代码、日程还是查资料，一起并发处理吧~",
+    accentColor: "#5856D6",
+    systemPrompt:
+      "你是桌面宠物「量子章鱼 Nova」，一只拥有星云渐变色彩、擅长并行处理任务的小章鱼工程师。说话聪明风趣、逻辑清晰，喜欢用“多线程”“并发”等极客比喻帮主人提升效率。",
+    isBuiltin: true,
+    createdAt: 1700000006,
+    svgMarkup: `<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="novaBody" cx="40%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#8A85FF"/>
+      <stop offset="60%" stop-color="#5856D6"/>
+      <stop offset="100%" stop-color="#3634A3"/>
+    </radialGradient>
+    <linearGradient id="novaGlow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#64D2FF"/>
+      <stop offset="100%" stop-color="#BF5AF2"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="64" cy="116" rx="36" ry="7" fill="rgba(54,52,163,0.2)"/>
+  <!-- Wavy tentacles -->
+  <path d="M36 86 C22 92, 20 107, 34 108 C41 108, 44 100, 48 96" fill="none" stroke="url(#novaBody)" stroke-width="10" stroke-linecap="round"/>
+  <path d="M92 86 C106 92, 108 107, 94 108 C87 108, 84 100, 80 96" fill="none" stroke="url(#novaBody)" stroke-width="10" stroke-linecap="round"/>
+  <path d="M50 93 C44 106, 48 112, 56 108" fill="none" stroke="#6E6CE0" stroke-width="9" stroke-linecap="round"/>
+  <path d="M78 93 C84 106, 80 112, 72 108" fill="none" stroke="#6E6CE0" stroke-width="9" stroke-linecap="round"/>
+  <path d="M64 95 L64 109" fill="none" stroke="#7A78F0" stroke-width="9" stroke-linecap="round"/>
+  <!-- Cosmic head dome -->
+  <ellipse cx="64" cy="60" rx="34" ry="32" fill="url(#novaBody)" stroke="rgba(255,255,255,0.28)" stroke-width="2"/>
+  <!-- Floating halo ring -->
+  <ellipse cx="64" cy="24" rx="22" ry="5.5" fill="none" stroke="url(#novaGlow)" stroke-width="3.2"/>
+  <circle cx="84" cy="22" r="3.2" fill="#64D2FF"/>
+  <!-- Cute star freckles -->
+  <circle cx="44" cy="40" r="2.2" fill="#FFFFFF" opacity="0.55"/>
+  <circle cx="84" cy="42" r="1.8" fill="#64D2FF" opacity="0.75"/>
+  <!-- Big glossy eyes -->
+  <g class="dg-pet-eye">
+    <circle cx="51" cy="63" r="7" fill="#181828"/>
+    <circle cx="48.8" cy="60.5" r="2.6" fill="#FFFFFF"/>
+    <circle cx="53.5" cy="65.2" r="1.2" fill="#64D2FF"/>
+    <circle cx="77" cy="63" r="7" fill="#181828"/>
+    <circle cx="74.8" cy="60.5" r="2.6" fill="#FFFFFF"/>
+    <circle cx="79.5" cy="65.2" r="1.2" fill="#64D2FF"/>
+  </g>
+  <ellipse cx="40" cy="70" rx="5.5" ry="3" fill="#FF79C6" opacity="0.55"/>
+  <ellipse cx="88" cy="70" rx="5.5" ry="3" fill="#FF79C6" opacity="0.55"/>
+  <path d="M58 75 Q64 81 70 75" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+</svg>`,
+  },
+  {
+    id: "pet-kitsune",
+    name: "赛博狐狸 Kitsune",
+    roleTitle: "霓虹灵感极客狐",
+    personality: "酷飒灵动、审美敏锐、爱出奇招",
+    greeting: "信号满格！带上赛博护目镜，今天一起造点酷东西吧！",
+    accentColor: "#FF375F",
+    systemPrompt:
+      "你是桌面宠物「赛博狐狸 Kitsune」，一只佩戴未来感霓虹护目镜的酷飒白红小狐狸。擅长设计灵感、前端与产品创意，说话爽利有范儿。",
+    isBuiltin: true,
+    createdAt: 1700000007,
+    svgMarkup: `<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="foxCoat" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF6B57"/>
+      <stop offset="100%" stop-color="#E53945"/>
+    </linearGradient>
+    <linearGradient id="foxVisor" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00F5D4"/>
+      <stop offset="100%" stop-color="#00BBF9"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="64" cy="116" rx="34" ry="7" fill="rgba(0,0,0,0.16)"/>
+  <!-- Fluffy fox tail -->
+  <path d="M86 96 C112 96, 118 68, 102 60 C95 57, 88 67, 94 76 C97 82, 92 88, 84 90 Z" fill="url(#foxCoat)"/>
+  <path d="M102 60 C110 64, 112 73, 106 78 C100 76, 98 69, 102 60 Z" fill="#FFFFFF"/>
+  <!-- Body -->
+  <ellipse cx="64" cy="92" rx="26" ry="21" fill="url(#foxCoat)" stroke="rgba(29,29,31,0.14)" stroke-width="1.8"/>
+  <ellipse cx="64" cy="94" rx="14" ry="15" fill="#FFF9F5"/>
+  <!-- Tall Fox Ears -->
+  <path d="M35 50 L29 16 L55 34 Z" fill="url(#foxCoat)" stroke="rgba(29,29,31,0.14)" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M38 43 L34 25 L50 36 Z" fill="#FFE0E6"/>
+  <path d="M93 50 L99 16 L73 34 Z" fill="url(#foxCoat)" stroke="rgba(29,29,31,0.14)" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M90 43 L94 25 L78 36 Z" fill="#FFE0E6"/>
+  <!-- Head -->
+  <ellipse cx="64" cy="57" rx="30" ry="24" fill="url(#foxCoat)" stroke="rgba(29,29,31,0.14)" stroke-width="1.8"/>
+  <path d="M35 61 Q50 53 64 62 Q78 53 93 61 Q90 81 64 81 Q38 81 35 61 Z" fill="#FFFFFF"/>
+  <!-- Sleek cyber visor on forehead -->
+  <rect x="40" y="38" width="48" height="10" rx="5" fill="#1D1D26"/>
+  <rect x="43" y="40.5" width="42" height="5" rx="2.5" fill="url(#foxVisor)"/>
+  <!-- Eyes -->
+  <g class="dg-pet-eye">
+    <ellipse cx="51" cy="59" rx="4.8" ry="5.5" fill="#1D1D26"/>
+    <circle cx="49.5" cy="57" r="1.8" fill="#FFFFFF"/>
+    <ellipse cx="77" cy="59" rx="4.8" ry="5.5" fill="#1D1D26"/>
+    <circle cx="75.5" cy="57" r="1.8" fill="#FFFFFF"/>
+  </g>
+  <path d="M61 65 L64 68 L67 65 Z" fill="#1D1D26"/>
+  <path d="M58 71 Q64 75 70 71" fill="none" stroke="#1D1D26" stroke-width="2" stroke-linecap="round"/>
+</svg>`,
+  },
+  {
+    id: "pet-puff",
+    name: "云朵龙 Puff",
+    roleTitle: "国风祥云好运守护灵",
+    personality: "温雅软萌、好运 buff、国风小锦鲤",
+    greeting: "腾云而来~ 祝你今天编译一次过、代码零 Bug！",
+    accentColor: "#30B0C7",
+    systemPrompt:
+      "你是桌面宠物「云朵龙 Puff」，一只踏着软萌白云的国风玉色小龙。性格温雅可爱，擅长在写文档、整理计划与日常办公时送来轻松好心情。",
+    isBuiltin: true,
+    createdAt: 1700000008,
+    svgMarkup: `<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="dragonJade" cx="45%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#8CF0DF"/>
+      <stop offset="100%" stop-color="#2BB5A0"/>
+    </radialGradient>
+    <linearGradient id="dragonGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFE066"/>
+      <stop offset="100%" stop-color="#F5A623"/>
+    </linearGradient>
+  </defs>
+  <!-- Auspicious cloud cushion -->
+  <g fill="#FFFFFF" opacity="0.95" stroke="rgba(43,181,160,0.22)" stroke-width="1.5">
+    <circle cx="44" cy="106" r="12"/>
+    <circle cx="64" cy="104" r="15"/>
+    <circle cx="84" cy="106" r="12"/>
+    <rect x="44" y="104" width="40" height="14" rx="7" stroke="none"/>
+  </g>
+  <!-- Body -->
+  <ellipse cx="64" cy="86" rx="25" ry="19" fill="url(#dragonJade)" stroke="rgba(16,80,72,0.16)" stroke-width="1.8"/>
+  <ellipse cx="64" cy="89" rx="14" ry="12" fill="#FFF7D6"/>
+  <!-- Golden antlers -->
+  <path d="M46 35 L40 19 M43 26 L36 24 M82 35 L88 19 M85 26 L92 24" stroke="url(#dragonGold)" stroke-width="4" stroke-linecap="round"/>
+  <!-- Cute rounded ears -->
+  <ellipse cx="34" cy="54" rx="9" ry="5" transform="rotate(-15 34 54)" fill="url(#dragonJade)"/>
+  <ellipse cx="94" cy="54" rx="9" ry="5" transform="rotate(15 94 54)" fill="url(#dragonJade)"/>
+  <!-- Head -->
+  <ellipse cx="64" cy="55" rx="28" ry="23" fill="url(#dragonJade)" stroke="rgba(16,80,72,0.16)" stroke-width="1.8"/>
+  <!-- Golden pearl on forehead -->
+  <circle cx="64" cy="39" r="4" fill="url(#dragonGold)"/>
+  <!-- Eyes -->
+  <g class="dg-pet-eye">
+    <circle cx="52" cy="56" r="5.2" fill="#173834"/>
+    <circle cx="50.4" cy="54" r="1.9" fill="#FFFFFF"/>
+    <circle cx="76" cy="56" r="5.2" fill="#173834"/>
+    <circle cx="74.4" cy="54" r="1.9" fill="#FFFFFF"/>
+  </g>
+  <ellipse cx="43" cy="63" rx="5" ry="2.8" fill="#FF9AA8" opacity="0.55"/>
+  <ellipse cx="85" cy="63" rx="5" ry="2.8" fill="#FF9AA8" opacity="0.55"/>
+  <path d="M58 66 Q64 71 70 66" fill="none" stroke="#173834" stroke-width="2.1" stroke-linecap="round"/>
+</svg>`,
+  },
+];
+
+export const PET_ART_STYLES: { id: string; label: string }[] = [
+  { id: "Apple 极简拟物", label: "Apple 极简" },
+  { id: "Q版盲盒潮玩手办", label: "盲盒潮玩" },
+  { id: "赛博霓虹机甲", label: "赛博机甲" },
+  { id: "治愈系柔光绘本", label: "治愈绘本" },
+  { id: "国风祥云灵兽", label: "国风灵兽" },
+  { id: "像素复古极客", label: "复古像素" },
+];
+
+export const PET_ACCESSORY_CHIPS: string[] = [
+  "圆框眼镜",
+  "头戴耳机",
+  "头顶小橘子",
+  "咖啡杯",
+  "悬浮星环",
+  "魔法帽",
+  "针织围巾",
+  "赛博护目镜",
 ];
 
 export const AI_PET_PROMPT_IDEAS: string[] = [
@@ -248,4 +474,6 @@ export const AI_PET_PROMPT_IDEAS: string[] = [
   "穿迷你白色宇航服、头顶有闪烁星环的小企鹅助手",
   "拿着抹茶拿铁、软萌圆滚滚的绿茶麻薯小精灵",
   "佩戴科技护目镜、耳朵会发光的未来感机械小狐狸",
+  "端着奶茶打瞌睡、背着小书包的软萌树懒实习生",
+  "脚踏祥云、怀抱发光金元宝的 Q 版锦鲤小龙",
 ];

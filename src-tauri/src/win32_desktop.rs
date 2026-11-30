@@ -44,9 +44,9 @@ static DOCK_RECT_B: AtomicI32 = AtomicI32::new(0);
 static DOCK_DPI_X100: AtomicI32 = AtomicI32::new(100);
 static DOCK_MENU_EXPANDED: AtomicBool = AtomicBool::new(false);
 
-pub const DOCK_LOGICAL_WIDTH: i32 = 1860;
-pub const DOCK_COMPACT_HEIGHT: i32 = 134;
-pub const DOCK_MENU_EXPANDED_HEIGHT: i32 = 340;
+pub const DOCK_LOGICAL_WIDTH: i32 = 2200;
+pub const DOCK_COMPACT_HEIGHT: i32 = 156;
+pub const DOCK_MENU_EXPANDED_HEIGHT: i32 = 370;
 
 fn now_millis() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -63,17 +63,22 @@ mod win_impl {
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
     use std::ptr::null_mut;
-    use windows::core::{PCWSTR, PWSTR};
+    use windows::core::{Interface, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::Graphics::Gdi::{
         CreateRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, HRGN, MONITORINFO,
         MONITOR_DEFAULTTOPRIMARY,
     };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED, STGM_READ,
+    };
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, INFINITE, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+        AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
+        WaitForSingleObject, INFINITE, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SYNCHRONIZE,
     };
     use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -82,21 +87,23 @@ mod win_impl {
         VIRTUAL_KEY, VK_LWIN,
     };
     use windows::Win32::UI::Shell::{
-        DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage, SHQueryUserNotificationState,
-        SetWindowSubclass, ShellExecuteW, ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA,
-        QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+        DefSubclassProc, IShellLinkW, RemoveWindowSubclass, SHAppBarMessage,
+        SHQueryUserNotificationState, SetWindowSubclass, ShellExecuteW, ShellLink, ABM_GETSTATE,
+        ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, QUNS_PRESENTATION_MODE,
+        QUNS_RUNNING_D3D_FULL_SCREEN, SLGP_RAWPATH,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos,
-        GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect,
-        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-        IsZoomed, PostMessageW, SendMessageTimeoutW, SetForegroundWindow, SetWindowLongPtrW,
-        SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage, EVENT_OBJECT_SHOW,
+        AllowSetForegroundWindow, BringWindowToTop, DispatchMessageW, EnumWindows, FindWindowExW,
+        FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow,
+        GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
+        SendMessageTimeoutW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        ShowWindowAsync, SystemParametersInfoW, TranslateMessage, ASFW_ANY, EVENT_OBJECT_SHOW,
         GWL_EXSTYLE, GWLP_HWNDPARENT, GW_OWNER, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, MSG,
-        SMTO_NORMAL, SPIF_SENDCHANGE, SPI_SETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
-        SW_SHOWNA, SW_SHOWNORMAL, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_MOUSEACTIVATE,
-        WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+        SMTO_NORMAL, SPI_SETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNA, SW_SHOWNORMAL,
+        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_CLOSE,
+        WM_MOUSEACTIVATE, WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
     };
 
     const SUBCLASS_ID: usize = 0xD60A_7001;
@@ -153,7 +160,7 @@ mod win_impl {
         let rgn = CreateRectRgn(0, 0, 0, 0);
         let _ = SetWindowRgn(hwnd, rgn, true);
         let _ = EnableWindow(hwnd, false);
-        let _ = ShowWindow(hwnd, SW_HIDE);
+        let _ = ShowWindowAsync(hwnd, SW_HIDE);
         TASKBAR_BLOCKING_IN_PROGRESS.store(false, Ordering::Release);
     }
 
@@ -164,7 +171,7 @@ mod win_impl {
         }
         let _ = SetWindowRgn(hwnd, HRGN(null_mut()), true);
         let _ = EnableWindow(hwnd, true);
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = ShowWindowAsync(hwnd, SW_SHOW);
     }
 
     /// Out-of-context WinEvent callback scoped strictly to `explorer.exe` + `EVENT_OBJECT_SHOW` only:
@@ -470,11 +477,12 @@ mod win_impl {
                         right: mx + mw,
                         bottom: my + mh,
                     };
+                    // Use flags = 0 (NOT SPIF_SENDCHANGE!) so a frozen third-party window can NEVER deadlock DeskGoat!
                     let _ = SystemParametersInfoW(
                         SPI_SETWORKAREA,
                         0,
                         Some(&mut full_rc as *mut _ as *mut _),
-                        SPIF_SENDCHANGE,
+                        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
                     );
 
                     // 3. Zero-region clip + disable + SW_HIDE on primary & all secondary taskbars
@@ -1108,6 +1116,100 @@ mod win_impl {
         }
     }
 
+    /// Detaches desktop Win32 subclass & Progman ownership and restores Windows shell cleanly before
+    /// process exit so `DestroyWindow` / WebView2 teardown can NEVER deadlock!
+    pub fn cleanup_desktop_for_exit() {
+        DESKTOP_EMBEDDED_ACTIVE.store(false, Ordering::SeqCst);
+        let raw = DESKTOP_HWND_RAW.load(Ordering::Relaxed);
+        if raw != 0 {
+            unsafe {
+                let hwnd = HWND(raw as *mut _);
+                let _ = RemoveWindowSubclass(hwnd, Some(desktop_subclass_proc), SUBCLASS_ID);
+                SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
+            }
+        }
+        restore_native_desktop_icons_if_hidden();
+        restore_taskbar_if_modified();
+    }
+
+    /// Reliably brings any HWND (including Spotlight or background/minimized user apps) to the
+    /// foreground even when called from an embedded `HWND_BOTTOM` desktop or `SW_SHOWNA` Dock!
+    pub fn force_foreground_window(hwnd_raw: isize) -> bool {
+        if hwnd_raw == 0 {
+            return false;
+        }
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut _);
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+
+            if !IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+            }
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+
+            let fg = GetForegroundWindow();
+            let cur_tid = GetCurrentThreadId();
+            let fg_tid = if !fg.0.is_null() {
+                GetWindowThreadProcessId(fg, None)
+            } else {
+                0
+            };
+            let target_tid = GetWindowThreadProcessId(hwnd, None);
+
+            let attached_fg = fg_tid != 0 && fg_tid != cur_tid
+                && AttachThreadInput(cur_tid, fg_tid, true).as_bool();
+            let attached_target = target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid
+                && AttachThreadInput(cur_tid, target_tid, true).as_bool();
+
+            let _ = BringWindowToTop(hwnd);
+            let ok = SetForegroundWindow(hwnd).as_bool();
+
+            if attached_target {
+                let _ = AttachThreadInput(cur_tid, target_tid, false);
+            }
+            if attached_fg {
+                let _ = AttachThreadInput(cur_tid, fg_tid, false);
+            }
+            ok || GetForegroundWindow() == hwnd
+        }
+    }
+
+    pub fn is_hwnd_foreground(hwnd_raw: isize) -> bool {
+        if hwnd_raw == 0 {
+            return false;
+        }
+        unsafe { GetForegroundWindow().0 as isize == hwnd_raw }
+    }
+
+    /// Resolves a Windows `.lnk` shortcut to its underlying executable path via COM `IShellLinkW`.
+    pub fn resolve_shortcut_target(path: &str) -> Option<String> {
+        if !path.to_lowercase().ends_with(".lnk") {
+            return None;
+        }
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let link: IShellLinkW =
+                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+            let persist: IPersistFile = link.cast().ok()?;
+            let wide_lnk = to_wide(path);
+            persist.Load(PCWSTR(wide_lnk.as_ptr()), STGM_READ).ok()?;
+            let mut out = vec![0u16; 520];
+            if link
+                .GetPath(&mut out, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+                .is_ok()
+            {
+                let end = out.iter().position(|&c| c == 0).unwrap_or(out.len());
+                let resolved = String::from_utf16_lossy(&out[..end]).trim().to_string();
+                if !resolved.is_empty() {
+                    return Some(resolved);
+                }
+            }
+            None
+        }
+    }
+
     /// Clicking a running app on the Dock: restores/activates if hidden or background, minimizes if already active!
     pub fn toggle_window_by_hwnd(hwnd_raw: isize) {
         if hwnd_raw == 0 {
@@ -1115,17 +1217,11 @@ mod win_impl {
         }
         unsafe {
             let hwnd = HWND(hwnd_raw as *mut _);
-            if !IsWindowVisible(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_SHOW);
-            }
             let fg = GetForegroundWindow();
-            if fg == hwnd && !IsIconic(hwnd).as_bool() {
+            if fg == hwnd && IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_MINIMIZE);
             } else {
-                if IsIconic(hwnd).as_bool() {
-                    let _ = ShowWindow(hwnd, SW_RESTORE);
-                }
-                let _ = SetForegroundWindow(hwnd);
+                let _ = force_foreground_window(hwnd_raw);
             }
         }
     }
@@ -1341,43 +1437,190 @@ mod win_impl {
         }
     }
 
-    pub fn focus_process_window(target_pid: u32) -> bool {
-        if target_pid == 0 {
+    fn norm_exe_stem(p: &str) -> String {
+        let leaf = Path::new(p)
+            .file_name()
+            .map(|s| s.to_string_lossy().to_lowercase())
+            .unwrap_or_else(|| p.trim().to_lowercase());
+        let stem = leaf
+            .strip_suffix(".exe")
+            .or_else(|| leaf.strip_suffix(".lnk"))
+            .unwrap_or(&leaf)
+            .to_string();
+        if stem == "weixin" || stem == "wechatappex" {
+            "wechat".to_string()
+        } else if stem == "lark" {
+            "feishu".to_string()
+        } else {
+            stem
+        }
+    }
+
+    fn is_helper_hidden_title(title: &str) -> bool {
+        let t = title.trim().to_lowercase();
+        t.is_empty()
+            || t == "default ime"
+            || t == "msctfime ui"
+            || t == "gdi+ window"
+            || t == "program manager"
+            || t.starts_with("dde server")
+            || t.starts_with("olemainthread")
+            || t.contains("broadcasteventwindow")
+    }
+
+    /// Smartly locates and activates an ALREADY RUNNING application window across ALL processes
+    /// sharing the same exe/shortcut target (including multi-process Chromium/Electron/WeChat apps
+    /// AND tray-minimized hidden main windows!) so clicking Dock/Tray never spawns duplicate copies.
+    pub fn focus_app_by_pid_or_exe(target_pid: u32, target_or_exe: &str, app_name_hint: &str) -> bool {
+        let resolved_target = resolve_shortcut_target(target_or_exe)
+            .unwrap_or_else(|| target_or_exe.trim().to_string());
+        let target_full_lower = resolved_target.to_lowercase();
+        let target_stem = norm_exe_stem(&resolved_target);
+        let hint_lower = app_name_hint.trim().to_lowercase();
+
+        if target_pid == 0 && target_stem.is_empty() && hint_lower.is_empty() {
             return false;
         }
+
         unsafe {
-            struct FindCtx {
-                pid: u32,
-                found: HWND,
+            struct SearchCtx {
+                my_pid: u32,
+                target_pid: u32,
+                target_full_lower: String,
+                target_stem: String,
+                hint_lower: String,
+                best_visible: HWND,
+                best_hidden: HWND,
             }
-            let mut ctx = FindCtx {
-                pid: target_pid,
-                found: HWND(null_mut()),
+            let mut ctx = SearchCtx {
+                my_pid: std::process::id(),
+                target_pid,
+                target_full_lower,
+                target_stem,
+                hint_lower,
+                best_visible: HWND(null_mut()),
+                best_hidden: HWND(null_mut()),
             };
 
             unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-                let ctx = &mut *(lparam.0 as *mut FindCtx);
+                let ctx = &mut *(lparam.0 as *mut SearchCtx);
                 let mut pid: u32 = 0;
                 GetWindowThreadProcessId(hwnd, Some(&mut pid));
-                if pid == ctx.pid && IsWindowVisible(hwnd).as_bool() {
-                    let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                    if (ex & WS_EX_TOOLWINDOW.0 as isize) == 0 {
-                        ctx.found = hwnd;
-                        return BOOL(0);
+                if pid == 0 || pid == ctx.my_pid {
+                    return BOOL(1);
+                }
+
+                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                let is_tool = (ex & WS_EX_TOOLWINDOW.0 as isize) != 0;
+                let is_app = (ex & WS_EX_APPWINDOW.0 as isize) != 0;
+                if is_tool && !is_app {
+                    return BOOL(1);
+                }
+                if !is_app {
+                    if let Ok(owner) = GetWindow(hwnd, GW_OWNER) {
+                        if !owner.0.is_null() {
+                            return BOOL(1);
+                        }
                     }
                 }
+
+                let visible = IsWindowVisible(hwnd).as_bool();
+                let mut matched = ctx.target_pid != 0 && pid == ctx.target_pid;
+
+                if !matched && (!ctx.target_stem.is_empty() || !ctx.target_full_lower.is_empty()) {
+                    if let Ok(proc_h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                        let mut pbuf = vec![0u16; 520];
+                        let mut plen = pbuf.len() as u32;
+                        if QueryFullProcessImageNameW(
+                            proc_h,
+                            PROCESS_NAME_WIN32,
+                            PWSTR(pbuf.as_mut_ptr()),
+                            &mut plen,
+                        )
+                        .is_ok()
+                            && plen > 0
+                        {
+                            let proc_path = String::from_utf16_lossy(&pbuf[..plen as usize]);
+                            let proc_low = proc_path.to_lowercase();
+                            let proc_stem = norm_exe_stem(&proc_path);
+                            if (!ctx.target_full_lower.is_empty() && proc_low == ctx.target_full_lower)
+                                || (!ctx.target_stem.is_empty() && proc_stem == ctx.target_stem)
+                                || (ctx.target_stem.len() >= 5
+                                    && proc_stem.len() >= 5
+                                    && (proc_stem.contains(&ctx.target_stem)
+                                        || ctx.target_stem.contains(&proc_stem)))
+                            {
+                                matched = true;
+                            }
+                        }
+                        let _ = CloseHandle(proc_h);
+                    }
+                }
+
+                if !matched && ctx.hint_lower.len() >= 2 && visible {
+                    let tlen = GetWindowTextLengthW(hwnd);
+                    if tlen > 0 {
+                        let mut tbuf = vec![0u16; (tlen as usize) + 1];
+                        let copied = GetWindowTextW(hwnd, &mut tbuf) as usize;
+                        let title = String::from_utf16_lossy(&tbuf[..copied]).to_lowercase();
+                        if title.contains(&ctx.hint_lower) {
+                            matched = true;
+                        }
+                    }
+                }
+
+                if !matched {
+                    return BOOL(1);
+                }
+
+                if visible {
+                    // Skip DWM-cloaked suspended UWP windows when picking a visible target
+                    let mut cloaked: u32 = 0;
+                    if DwmGetWindowAttribute(
+                        hwnd,
+                        DWMWA_CLOAKED,
+                        &mut cloaked as *mut _ as *mut _,
+                        std::mem::size_of::<u32>() as u32,
+                    )
+                    .is_ok()
+                        && cloaked != 0
+                    {
+                        return BOOL(1);
+                    }
+                    let tlen = GetWindowTextLengthW(hwnd);
+                    if tlen > 0 {
+                        ctx.best_visible = hwnd;
+                        return BOOL(0);
+                    }
+                } else if ctx.best_hidden.0.is_null() {
+                    let tlen = GetWindowTextLengthW(hwnd);
+                    if tlen > 0 {
+                        let mut tbuf = vec![0u16; (tlen as usize) + 1];
+                        let copied = GetWindowTextW(hwnd, &mut tbuf) as usize;
+                        let title = String::from_utf16_lossy(&tbuf[..copied]);
+                        if !is_helper_hidden_title(&title) {
+                            // Ensure it has real client/window dimensions (not a 0x0 message window!)
+                            let mut rc = RECT::default();
+                            if GetWindowRect(hwnd, &mut rc).is_ok()
+                                && (rc.right - rc.left) >= 120
+                                && (rc.bottom - rc.top) >= 80
+                            {
+                                ctx.best_hidden = hwnd;
+                            }
+                        }
+                    }
+                }
+
                 BOOL(1)
             }
 
-            let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut FindCtx as isize));
-            if !ctx.found.0.is_null() {
-                if IsIconic(ctx.found).as_bool() {
-                    let _ = ShowWindow(ctx.found, SW_RESTORE);
-                } else {
-                    let _ = ShowWindow(ctx.found, SW_SHOW);
-                }
-                let _ = SetForegroundWindow(ctx.found);
-                return true;
+            let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut SearchCtx as isize));
+
+            if !ctx.best_visible.0.is_null() {
+                return force_foreground_window(ctx.best_visible.0 as isize);
+            }
+            if !ctx.best_hidden.0.is_null() {
+                return force_foreground_window(ctx.best_hidden.0 as isize);
             }
             false
         }
@@ -1488,6 +1731,24 @@ pub fn list_running_windows() -> Vec<RunningWindowItem> {
 }
 #[cfg(not(target_os = "windows"))]
 pub fn toggle_window_by_hwnd(_hwnd_raw: isize) {}
+#[cfg(not(target_os = "windows"))]
+pub fn cleanup_desktop_for_exit() {}
+#[cfg(not(target_os = "windows"))]
+pub fn force_foreground_window(_hwnd_raw: isize) -> bool {
+    false
+}
+#[cfg(not(target_os = "windows"))]
+pub fn is_hwnd_foreground(_hwnd_raw: isize) -> bool {
+    false
+}
+#[cfg(not(target_os = "windows"))]
+pub fn resolve_shortcut_target(_path: &str) -> Option<String> {
+    None
+}
+#[cfg(not(target_os = "windows"))]
+pub fn focus_app_by_pid_or_exe(_pid: u32, _target: &str, _hint: &str) -> bool {
+    false
+}
 #[cfg(not(target_os = "windows"))]
 pub fn minimize_window_by_hwnd(_hwnd_raw: isize) {}
 #[cfg(not(target_os = "windows"))]

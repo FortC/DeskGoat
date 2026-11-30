@@ -49,6 +49,7 @@ export interface AppSettings {
   petX?: number;
   petY?: number;
   petScale?: number;
+  dockScale?: number;
   updateChannel?: "stable" | "beta" | string;
   autoCheckUpdates?: boolean;
   wallpaper: WallpaperConfig;
@@ -346,7 +347,19 @@ export interface AiPet {
 
 export interface AiPetGenerateRequest {
   prompt: string;
+  artStyle?: string;
+  accessories?: string[];
+  refineNote?: string;
+  previousSvg?: string;
   providerOverride?: AiProviderConfig | null;
+}
+
+export interface BridgeInfo {
+  running: boolean;
+  port: number | null;
+  exePath: string;
+  cliPath: string;
+  mcpConfig: Record<string, any>;
 }
 
 export interface AiPetDraft {

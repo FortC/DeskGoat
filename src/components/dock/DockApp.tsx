@@ -93,15 +93,15 @@ function matchesAlertToApp(
 const UnreadBadge: React.FC<{ count: number }> = ({ count }) => (
   <span
     data-testid="dock-unread-badge"
-    className="pointer-events-none absolute -top-1 -right-1 z-20 flex items-center justify-center"
+    className="pointer-events-none absolute -top-1.5 -right-1.5 z-20 flex items-center justify-center"
   >
-    <span className="absolute inset-0 rounded-full bg-[#FF3B30]/75 dg-unread-sonar" />
+    <span className="absolute inset-0 rounded-full bg-[#FF3B30]/80 dg-unread-sonar" />
     {count > 0 ? (
-      <span className="relative min-w-[17px] h-[17px] px-1 rounded-full bg-[#FF3B30] text-white text-[9.5px] font-bold leading-none flex items-center justify-center shadow-[0_2px_6px_rgba(255,59,48,0.55)] ring-[1.5px] ring-white/95 tabular">
+      <span className="relative min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#FF3B30] text-white text-[10.5px] font-bold leading-none flex items-center justify-center shadow-[0_2px_8px_rgba(255,59,48,0.65)] ring-[1.8px] ring-white/95 tabular">
         {count > 99 ? "99+" : count}
       </span>
     ) : (
-      <span className="relative w-3 h-3 rounded-full bg-[#FF3B30] shadow-[0_2px_6px_rgba(255,59,48,0.6)] ring-[1.5px] ring-white/95" />
+      <span className="relative w-3.5 h-3.5 rounded-full bg-[#FF3B30] shadow-[0_2px_8px_rgba(255,59,48,0.65)] ring-[1.8px] ring-white/95" />
     )}
   </span>
 );
@@ -117,6 +117,10 @@ export const DockApp: React.FC = () => {
   });
   const [themeStyle, setThemeStyle] = useState<string>("macos-light");
   const [dockPosition, setDockPosition] = useState<string>("bottom");
+  const [dockScale, setDockScale] = useState<number>(1.12);
+  const [vpWidth, setVpWidth] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1600
+  );
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
   const [ctxItem, setCtxItem] = useState<{ item: DockItem; idx: number; x: number } | null>(null);
@@ -143,6 +147,7 @@ export const DockApp: React.FC = () => {
       setDockItems(s.dockItems);
       if (s.settings?.themeStyle) setThemeStyle(s.settings.themeStyle);
       if (s.settings?.dockPosition) setDockPosition(s.settings.dockPosition);
+      if (typeof s.settings?.dockScale === "number") setDockScale(s.settings.dockScale);
     });
     api.getSystemSpecialIcons().then((ic) => setSpecialIcons(ic)).catch(() => {});
     api.listRunningWindows().then((rw) => setRunningWindows(rw)).catch(() => {});
@@ -171,6 +176,7 @@ export const DockApp: React.FC = () => {
         await api.onEvent<AppSettings>("settings-updated", (s) => {
           if (s.themeStyle) setThemeStyle(s.themeStyle);
           if (s.dockPosition) setDockPosition(s.dockPosition);
+          if (typeof s.dockScale === "number") setDockScale(s.dockScale);
         })
       );
       unsubs.push(
@@ -232,15 +238,18 @@ export const DockApp: React.FC = () => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeCtx();
     };
+    const onResize = () => setVpWidth(window.innerWidth);
     window.addEventListener("click", closeCtx);
     window.addEventListener("blur", closeCtx);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
     return () => {
       clearInterval(trayTimer);
       unsubs.forEach((u) => u());
       window.removeEventListener("click", closeCtx);
       window.removeEventListener("blur", closeCtx);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
     };
   }, []);
 
@@ -356,7 +365,10 @@ export const DockApp: React.FC = () => {
       const bu = trayUnread.has(b.id) ? 1 : 0;
       return bu - au;
     });
-    const maxTraySlots = Math.max(4, Math.min(10, 22 - extra.length));
+    const isCompactVp = vpWidth < 1450;
+    const maxTraySlots = isCompactVp
+      ? Math.max(4, Math.min(7, 16 - extra.length))
+      : Math.max(5, Math.min(10, 22 - extra.length));
     const residentTray = residentCandidates.slice(0, maxTraySlots);
 
     const trayUnreads = unreadAlerts
@@ -372,7 +384,7 @@ export const DockApp: React.FC = () => {
       trayUnreadMap: trayUnread,
       trayOnlyUnreads: trayUnreads,
     };
-  }, [dockItems, runningWindows, trayApps, unreadAlerts]);
+  }, [dockItems, runningWindows, trayApps, unreadAlerts, vpWidth]);
 
   const coreActions: CoreAction[] = [
     {
@@ -574,38 +586,57 @@ export const DockApp: React.FC = () => {
   const coreStartIdx =
     trayUnreadStartIdx + trayOnlyUnreads.length + (hasRunningOrTray ? 1 : 0);
 
-  // Adaptive macOS icon density so 25–35+ resident/pinned/utility apps always fit cleanly without clipping!
-  const totalSlots =
+  // Larger, crisper macOS Dock sizing driven by user `dockScale` (default 1.12 -> ~50–58px icons!)
+  // AND viewport-aware math so ALL icons stay big & bold while fitting 100% edge-to-edge (zero right-edge clipping!).
+  const appSlots =
     1 +
     dockItems.length +
     extraRunning.length +
     residentTrayApps.length +
-    trayOnlyUnreads.length +
-    coreActions.length;
-  const btnDim =
-    totalSlots > 30 ? "w-8 h-8" : totalSlots > 22 ? "w-9 h-9" : "w-10 h-10";
-  const imgDim =
-    totalSlots > 30 ? "w-7 h-7" : totalSlots > 22 ? "w-8 h-8" : "w-9 h-9";
-  const coreDim =
-    totalSlots > 30 ? "w-7.5 h-7.5" : totalSlots > 22 ? "w-8 h-8" : "w-9 h-9";
-  const dockGap = totalSlots > 30 ? "gap-0.5 px-2.5" : totalSlots > 22 ? "gap-1 px-2.5" : "gap-1.5 px-3";
-  const tipPosClass = isTopDocked ? "-bottom-9" : "-top-9";
+    trayOnlyUnreads.length;
+  const totalSlots = appSlots + coreActions.length;
+  const showDockTelemetry = Boolean(telemetry) && vpWidth >= 1480;
+  const clampedScale = Math.max(0.85, Math.min(1.35, dockScale || 1.12));
+  const desiredBoxPx = Math.max(42, Math.min(62, Math.round(50 * clampedScale)));
+  const gapPx = vpWidth < 1400 || totalSlots > 22 ? 4 : 6;
+  const fixedOverhead =
+    28 + // outer horizontal padding
+    (showDockTelemetry ? 84 : 0) +
+    34 + // '+' button
+    (hasRunningOrTray ? 28 : 18) + // dividers
+    totalSlots * gapPx;
+  const effectiveSlotUnits = appSlots + coreActions.length * 0.84;
+  const maxFitBoxPx = Math.floor(
+    Math.max(36, (vpWidth - 16 - fixedOverhead) / Math.max(1, effectiveSlotUnits))
+  );
+  const boxPx = Math.max(36, Math.min(desiredBoxPx, maxFitBoxPx));
+  const imgPx = Math.round(boxPx * 0.88);
+  const corePx = Math.round(boxPx * 0.84);
+  const boxStyle: React.CSSProperties = { width: boxPx, height: boxPx };
+  const imgStyle: React.CSSProperties = { width: imgPx, height: imgPx };
+  const coreStyle: React.CSSProperties = { width: corePx, height: corePx };
+  const dockGap = gapPx <= 4 ? "gap-1 px-2.5" : "gap-1.5 px-3.5";
+  const tipPosClass = isTopDocked ? "-bottom-10" : "-top-10";
 
   const clampMenuX = (rawX: number, menuW: number) => {
     const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
     return Math.max(12, Math.min(vw - menuW - 12, Math.round(rawX - menuW / 2)));
   };
-  const menuVertStyle: React.CSSProperties = isTopDocked ? { top: 76 } : { bottom: 76 };
+  const menuOffset = Math.round(boxPx + 36);
+  const menuVertStyle: React.CSSProperties = isTopDocked
+    ? { top: menuOffset }
+    : { bottom: menuOffset };
 
   return (
     <div
       onMouseLeave={() => setHoverIdx(null)}
       className={`w-screen h-screen flex ${
-        isTopDocked ? "items-start pt-2 pb-10" : "items-end pt-10 pb-2"
+        isTopDocked ? "items-start pt-2 pb-12" : "items-end pt-12 pb-2"
       } justify-center px-3 bg-transparent overflow-visible ${themeClass}`}
     >
       <div
-        className={`relative flex items-center ${dockGap} py-2 rounded-[20px] dg-dock-glass dg-dock-transition max-w-full ${
+        data-testid="dock-bar"
+        className={`relative flex items-center ${dockGap} py-2.5 rounded-[24px] dg-dock-glass dg-dock-transition max-w-full ${
           dockTransition === "leaving"
             ? "dg-dock-leaving"
             : dockTransition === "prepare_enter"
@@ -617,7 +648,7 @@ export const DockApp: React.FC = () => {
         <div className="relative flex flex-col items-center">
           {hoverIdx === 0 && !hasCtxMenu && (
             <div
-              className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none z-40`}
+              className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none z-40`}
             >
               此电脑（右键更多系统入口）
             </div>
@@ -633,30 +664,33 @@ export const DockApp: React.FC = () => {
               setPcMenuX(e.clientX);
             }}
             style={{
+              ...boxStyle,
               transform: `translate3d(0, ${pcLift}px, 0) scale(${pcScale})`,
               transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
             }}
-            className={`${btnDim} rounded-[11px] flex items-center justify-center cursor-pointer will-change-transform`}
+            className="rounded-[13px] flex items-center justify-center cursor-pointer will-change-transform"
           >
             {specialIcons.thisPc ? (
               <img
                 src={specialIcons.thisPc}
                 alt="此电脑"
                 draggable={false}
-                className={`${imgDim} object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.25)]`}
+                style={imgStyle}
+                className="object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.25)]"
               />
             ) : (
               <div
-                className={`${btnDim} rounded-[11px] bg-gradient-to-b from-[#42A5F5] to-[#007AFF] flex items-center justify-center shadow-md`}
+                style={boxStyle}
+                className="rounded-[13px] bg-gradient-to-b from-[#42A5F5] to-[#007AFF] flex items-center justify-center shadow-md"
               >
-                <Monitor className="w-5 h-5 text-white" />
+                <Monitor className="w-6 h-6 text-white" />
               </div>
             )}
           </button>
           <span className="mt-1 w-1.5 h-1 rounded-full bg-[var(--dg-accent)]" />
         </div>
 
-        {/* Pinned Windows Applications — crisp 128x128 Retina icons + live running & unread indicator! */}
+        {/* Pinned Windows Applications — large crisp 128x128 Retina icons + smart focus-existing click! */}
         {dockItems.map((item, idx) => {
           const slot = idx + 1;
           const scale = getScale(slot);
@@ -674,7 +708,7 @@ export const DockApp: React.FC = () => {
             <div key={item.id} className="relative flex flex-col items-center">
               {hoverIdx === slot && !hasCtxMenu && (
                 <div
-                  className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[240px] truncate z-40`}
+                  className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[240px] truncate z-40`}
                 >
                   {tooltipText}
                 </div>
@@ -693,12 +727,15 @@ export const DockApp: React.FC = () => {
                     if (unread) {
                       api.clearAppUnread(unread.appKey, running?.hwnd ?? (unread.hwnd || undefined));
                     }
-                    if (running) {
-                      api.toggleRunningWindow(running.hwnd);
-                    } else if (unread && unread.pid > 0) {
+                    if (unread && unread.pid > 0 && !running) {
                       api.activateSystemTrayApp(unread.pid, unread.exePath || item.target);
                     } else {
-                      api.launchTarget(item.target);
+                      api.activateOrLaunchDockApp(
+                        item.target,
+                        item.name,
+                        running?.hwnd ?? null,
+                        false
+                      );
                     }
                   }}
                   onContextMenu={(e) => {
@@ -708,7 +745,8 @@ export const DockApp: React.FC = () => {
                     setCtxTray(null);
                     setCtxItem({ item, idx, x: e.clientX });
                   }}
-                  className={`relative ${btnDim} rounded-[11px] flex items-center justify-center cursor-pointer ${
+                  style={boxStyle}
+                  className={`relative rounded-[13px] flex items-center justify-center cursor-pointer ${
                     unread ? "dg-unread-bounce" : ""
                   }`}
                 >
@@ -717,12 +755,13 @@ export const DockApp: React.FC = () => {
                       src={item.iconUrl}
                       alt={item.name}
                       draggable={false}
-                      className={`${imgDim} object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]`}
+                      style={imgStyle}
+                      className="object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]"
                     />
                   ) : item.itemType === "url" ? (
-                    <Globe className="w-7 h-7 text-[var(--dg-accent)]" />
+                    <Globe className="w-8 h-8 text-[var(--dg-accent)]" />
                   ) : (
-                    <LayoutGrid className="w-7 h-7 text-[var(--dg-fg-sec)]" />
+                    <LayoutGrid className="w-8 h-8 text-[var(--dg-fg-sec)]" />
                   )}
                   {unread && <UnreadBadge count={unread.unreadCount} />}
                 </button>
@@ -749,15 +788,15 @@ export const DockApp: React.FC = () => {
             e.preventDefault();
             handlePinAppDirect();
           }}
-          className="w-7 h-7 rounded-full bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-dashed border-[var(--dg-outline)] flex items-center justify-center text-[var(--dg-fg-sec)] transition-colors cursor-pointer mb-1.5 shrink-0"
+          className="w-8 h-8 rounded-full bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-dashed border-[var(--dg-outline)] flex items-center justify-center text-[var(--dg-fg-sec)] transition-colors cursor-pointer mb-1.5 shrink-0"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-4 h-4" />
         </button>
 
         {/* Live Running Windows & Background Resident Tray Apps (Expanded macOS Dock middle section!) */}
         {hasRunningOrTray && (
           <>
-            <div className="w-[1px] h-9 bg-[var(--dg-divider)] mx-0.5 mb-1.5 shrink-0" />
+            <div className="w-[1px] h-10 bg-[var(--dg-divider)] mx-0.5 mb-1.5 shrink-0" />
             {extraRunning.map((rw, idx) => {
               const slot = runningStartIdx + idx;
               const scale = getScale(slot);
@@ -771,7 +810,7 @@ export const DockApp: React.FC = () => {
                 >
                   {hoverIdx === slot && !hasCtxMenu && (
                     <div
-                      className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[260px] truncate z-40`}
+                      className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[260px] truncate z-40`}
                     >
                       {unread
                         ? `${rw.appName} · ${
@@ -802,19 +841,21 @@ export const DockApp: React.FC = () => {
                         setCtxTray(null);
                         setCtxWin({ win: rw, x: e.clientX });
                       }}
-                      className={`relative ${btnDim} rounded-[11px] flex items-center justify-center cursor-pointer ${
+                      style={boxStyle}
+                      className={`relative rounded-[13px] flex items-center justify-center cursor-pointer ${
                         unread ? "dg-unread-bounce" : ""
-                      } ${rw.isMinimized && !unread ? "opacity-70" : "opacity-100"}`}
+                      } ${rw.isMinimized && !unread ? "opacity-75" : "opacity-100"}`}
                     >
                       {rw.iconUrl ? (
                         <img
                           src={rw.iconUrl}
                           alt={rw.appName}
                           draggable={false}
-                          className={`${imgDim} object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]`}
+                          style={imgStyle}
+                          className="object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]"
                         />
                       ) : (
-                        <LayoutGrid className="w-7 h-7 text-[var(--dg-fg-sec)]" />
+                        <LayoutGrid className="w-8 h-8 text-[var(--dg-fg-sec)]" />
                       )}
                       {unread && <UnreadBadge count={unread.unreadCount} />}
                     </button>
@@ -846,7 +887,7 @@ export const DockApp: React.FC = () => {
                 >
                   {hoverIdx === slot && !hasCtxMenu && (
                     <div
-                      className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[260px] truncate z-40`}
+                      className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[260px] truncate z-40`}
                     >
                       {unread
                         ? `${ta.name} · ${
@@ -877,8 +918,9 @@ export const DockApp: React.FC = () => {
                         setCtxWin(null);
                         setCtxTray({ app: ta, x: e.clientX });
                       }}
-                      className={`relative ${btnDim} rounded-[11px] flex items-center justify-center cursor-pointer ${
-                        unread ? "dg-unread-bounce" : "opacity-92 hover:opacity-100"
+                      style={boxStyle}
+                      className={`relative rounded-[13px] flex items-center justify-center cursor-pointer ${
+                        unread ? "dg-unread-bounce" : "opacity-95 hover:opacity-100"
                       }`}
                     >
                       {ta.iconUrl ? (
@@ -886,10 +928,11 @@ export const DockApp: React.FC = () => {
                           src={ta.iconUrl}
                           alt={ta.name}
                           draggable={false}
-                          className={`${imgDim} object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.26)]`}
+                          style={imgStyle}
+                          className="object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.26)]"
                         />
                       ) : (
-                        <LayoutGrid className="w-7 h-7 text-[var(--dg-fg-sec)]" />
+                        <LayoutGrid className="w-8 h-8 text-[var(--dg-fg-sec)]" />
                       )}
                       {unread && <UnreadBadge count={unread.unreadCount} />}
                     </button>
@@ -898,7 +941,7 @@ export const DockApp: React.FC = () => {
                     className={`mt-1 h-1 rounded-full transition-all ${
                       unread
                         ? "w-2.5 bg-[#FF3B30] shadow-[0_0_6px_rgba(255,59,48,0.8)]"
-                        : "w-1 bg-[#34C759]/85"
+                        : "w-1.5 bg-[#34C759]/85"
                     }`}
                   />
                 </div>
@@ -918,7 +961,7 @@ export const DockApp: React.FC = () => {
                 >
                   {hoverIdx === slot && !hasCtxMenu && (
                     <div
-                      className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[240px] truncate z-40`}
+                      className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[240px] truncate z-40`}
                     >
                       {al.appName} ·{" "}
                       {al.unreadCount > 0 ? `有 ${al.unreadCount} 条新消息` : "收到新消息"}（右键可消除）
@@ -945,20 +988,23 @@ export const DockApp: React.FC = () => {
                         e.preventDefault();
                         api.clearAppUnread(al.appKey, al.hwnd || undefined);
                       }}
-                      className={`relative ${btnDim} rounded-[11px] flex items-center justify-center cursor-pointer dg-unread-bounce`}
+                      style={boxStyle}
+                      className="relative rounded-[13px] flex items-center justify-center cursor-pointer dg-unread-bounce"
                     >
                       {al.iconUrl ? (
                         <img
                           src={al.iconUrl}
                           alt={al.appName}
                           draggable={false}
-                          className={`${imgDim} object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]`}
+                          style={imgStyle}
+                          className="object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]"
                         />
                       ) : (
                         <div
-                          className={`${imgDim} rounded-[10px] bg-gradient-to-b from-[#34C759] to-[#248A3D] flex items-center justify-center shadow-md`}
+                          style={imgStyle}
+                          className="rounded-[12px] bg-gradient-to-b from-[#34C759] to-[#248A3D] flex items-center justify-center shadow-md"
                         >
-                          <MessageCircle className="w-5 h-5 text-white" />
+                          <MessageCircle className="w-6 h-6 text-white" />
                         </div>
                       )}
                       <UnreadBadge count={al.unreadCount} />
@@ -972,7 +1018,7 @@ export const DockApp: React.FC = () => {
         )}
 
         {/* Authentic macOS Dock Divider */}
-        <div className="w-[1px] h-9 bg-[var(--dg-divider)] mx-0.5 mb-1.5 shrink-0" />
+        <div className="w-[1px] h-10 bg-[var(--dg-divider)] mx-0.5 mb-1.5 shrink-0" />
 
         {/* Restrained macOS System Utility Icons */}
         {coreActions.map((act, idx) => {
@@ -983,7 +1029,7 @@ export const DockApp: React.FC = () => {
             <div key={act.id} className="relative flex flex-col items-center">
               {hoverIdx === globalIdx && !hasCtxMenu && (
                 <div
-                  className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none z-40`}
+                  className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none z-40`}
                 >
                   {act.label}
                 </div>
@@ -993,10 +1039,11 @@ export const DockApp: React.FC = () => {
                 onClick={act.onClick}
                 onContextMenu={act.onContextMenu}
                 style={{
+                  ...coreStyle,
                   transform: `translate3d(0, ${lift}px, 0) scale(${scale})`,
                   transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                 }}
-                className={`${coreDim} rounded-[10px] bg-gradient-to-b ${act.gradient} flex items-center justify-center shadow-[0_4px_10px_rgba(0,0,0,0.22),inset_0_0.5px_0_rgba(255,255,255,0.45)] cursor-pointer will-change-transform mb-1.5`}
+                className={`rounded-[12px] bg-gradient-to-b ${act.gradient} flex items-center justify-center shadow-[0_4px_10px_rgba(0,0,0,0.22),inset_0_0.5px_0_rgba(255,255,255,0.45)] cursor-pointer will-change-transform mb-1.5`}
               >
                 {act.icon}
               </button>
@@ -1004,12 +1051,12 @@ export const DockApp: React.FC = () => {
           );
         })}
 
-        {telemetry && (
+        {showDockTelemetry && telemetry && (
           <>
-            <div className="w-[1px] h-9 bg-[var(--dg-divider)] mx-0.5 mb-1.5 shrink-0" />
-            <div className="px-2 py-1 mb-1.5 rounded-xl bg-[var(--dg-subtle)] flex flex-col items-end justify-center text-[10px] leading-tight text-[var(--dg-fg-sec)] tabular shrink-0">
+            <div className="w-[1px] h-10 bg-[var(--dg-divider)] mx-0.5 mb-1.5 shrink-0" />
+            <div className="px-2.5 py-1.5 mb-1.5 rounded-xl bg-[var(--dg-subtle)] flex flex-col items-end justify-center text-[11px] leading-tight text-[var(--dg-fg-sec)] tabular shrink-0">
               <span className="flex items-center gap-1 text-[var(--dg-fg)] font-semibold">
-                <Cpu className="w-2.5 h-2.5" /> {Math.round(telemetry.cpuUsage)}%
+                <Cpu className="w-3 h-3" /> {Math.round(telemetry.cpuUsage)}%
               </span>
               <span>RAM {Math.round(telemetry.memoryPercent)}%</span>
             </div>
@@ -1022,9 +1069,24 @@ export const DockApp: React.FC = () => {
         <div
           data-testid="dock-context-menu"
           onClick={(e) => e.stopPropagation()}
-          style={{ position: "fixed", left: clampMenuX(ctxItem.x, 196), ...menuVertStyle }}
-          className="w-[196px] rounded-xl dg-glass-strong backdrop-blur-2xl p-1 text-xs text-[var(--dg-fg)] shadow-2xl z-50 flex flex-col gap-0.5"
+          style={{ position: "fixed", left: clampMenuX(ctxItem.x, 200), ...menuVertStyle }}
+          className="w-[200px] rounded-xl dg-glass-strong backdrop-blur-2xl p-1 text-xs text-[var(--dg-fg)] shadow-2xl z-50 flex flex-col gap-0.5"
         >
+          <button
+            onClick={() => {
+              const running = pinnedRunningMap.get(ctxItem.item.id);
+              api.activateOrLaunchDockApp(
+                ctxItem.item.target,
+                ctxItem.item.name,
+                running?.hwnd ?? null,
+                false
+              );
+              setCtxItem(null);
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
+          >
+            <ExternalLink className="w-3.5 h-3.5" /> 切出 / 打开「{ctxItem.item.name}」
+          </button>
           <button
             onClick={() => {
               api.launchTarget(ctxItem.item.target);
@@ -1032,7 +1094,7 @@ export const DockApp: React.FC = () => {
             }}
             className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
           >
-            <ExternalLink className="w-3.5 h-3.5" /> 打开「{ctxItem.item.name}」
+            <Plus className="w-3.5 h-3.5" /> 新建独立窗口
           </button>
           {pinnedUnreadMap.get(ctxItem.item.id) && (
             <button

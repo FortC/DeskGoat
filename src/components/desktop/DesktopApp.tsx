@@ -64,6 +64,7 @@ import { SettingsBackupModal } from "../modals/SettingsBackupModal";
 import { DockManagerModal } from "../modals/DockManagerModal";
 import { PetStudioModal } from "../modals/PetStudioModal";
 import { api, isTauri } from "../../lib/tauri";
+import { BUILTIN_AI_PETS } from "../../lib/petPresets";
 import type {
   AppSettings,
   AppUnreadAlert,
@@ -133,6 +134,7 @@ export const DesktopApp: React.FC = () => {
   const [fileDropHint, setFileDropHint] = useState<string | null>(null);
   const [quickLayoutName, setQuickLayoutName] = useState("");
   const [unreadAlerts, setUnreadAlerts] = useState<AppUnreadAlert[]>([]);
+  const [imBanner, setImBanner] = useState<AppUnreadAlert | null>(null);
   const [availUpdate, setAvailUpdate] = useState<UpdateCheckResult | null>(null);
 
   const closeAllPopovers = () => {
@@ -390,6 +392,23 @@ export const DesktopApp: React.FC = () => {
         )
       );
       unsubs.push(
+        await api.onEvent<AppUnreadAlert>("im-new-message", (alert) => {
+          setImBanner(alert);
+        })
+      );
+      unsubs.push(
+        await api.onEvent<void>("ai-pets-updated", async () => {
+          const full = await api.getWorkspaceState().catch(() => null);
+          if (full?.aiPets) {
+            const merged = [
+              ...BUILTIN_AI_PETS,
+              ...full.aiPets.filter((p) => !BUILTIN_AI_PETS.some((b) => b.id === p.id)),
+            ];
+            useDeskStore.setState({ aiPets: merged });
+          }
+        })
+      );
+      unsubs.push(
         await api.onEvent<{ phase: string }>("desktop-transition", (ev) => {
           if (ev.phase === "leaving") setModeTransition("leaving");
           else if (ev.phase === "prepare_enter") setModeTransition("prepare_enter");
@@ -436,6 +455,13 @@ export const DesktopApp: React.FC = () => {
     autoOrganizeDesktop,
   ]);
 
+  // Auto-dismiss floating IM notification banner after 5.5s (0% idle GPU when dismissed!)
+  useEffect(() => {
+    if (!imBanner) return;
+    const t = setTimeout(() => setImBanner(null), 5500);
+    return () => clearTimeout(t);
+  }, [imBanner]);
+
   const themeClass =
     settings.themeStyle === "macos-dark"
       ? "dg-theme-macos-dark"
@@ -472,14 +498,13 @@ export const DesktopApp: React.FC = () => {
       {/* Layer 0: Authentic macOS Scenic Photographic / Video Wallpaper */}
       <WallpaperLayer />
 
-      {/* Layer 1: Authentic macOS Translucent Top Menu Bar (zero rainbow neon, pure Apple restraint!) */}
+      {/* Layer 1: Authentic macOS Translucent Top Menu Bar (38px crisp single-line height, z-1100 above all widgets!) */}
       {settings.showTopBar && (
         <header
-          data-tauri-drag-region={settings.desktopMode === "windowed" ? "" : undefined}
-          className="fixed top-0 inset-x-0 z-[900] h-[34px] px-4 dg-menubar flex items-center justify-between text-[12px] text-[var(--dg-fg)]"
+          className="fixed top-0 inset-x-0 z-[1100] h-[38px] px-3.5 dg-menubar flex items-center justify-between text-[12px] text-[var(--dg-fg)] whitespace-nowrap"
         >
           {/* Left macOS Menu Items */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 shrink-0">
             {/* macOS Apple-style System, Account & Power Menu */}
             <div className="relative" onClick={(e) => e.stopPropagation()}>
               <button
@@ -659,6 +684,16 @@ export const DesktopApp: React.FC = () => {
                     >
                       <Power className="w-3.5 h-3.5" /> 关机...
                     </button>
+                    <button
+                      data-testid="quit-deskgoat-btn"
+                      onClick={() => {
+                        setSystemMenuOpen(false);
+                        if (isTauri()) api.quitDeskgoat();
+                      }}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] text-[var(--dg-fg-sec)] hover:text-[var(--dg-fg)] flex items-center justify-center gap-1.5 text-[11px] font-medium transition-colors cursor-pointer border border-[var(--dg-divider)]"
+                    >
+                      <X className="w-3.5 h-3.5" /> 安全退出 DeskGoat（自动还原任务栏）
+                    </button>
                   </div>
                 </div>
               )}
@@ -688,7 +723,7 @@ export const DesktopApp: React.FC = () => {
                   closeAllPopovers();
                   setLayoutMenuOpen(next);
                 }}
-                className={`hidden md:flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                className={`hidden 2xl:flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
                   layoutMenuOpen
                     ? "bg-[var(--dg-accent)] text-white"
                     : "hover:bg-[var(--dg-hover)]"
@@ -804,15 +839,21 @@ export const DesktopApp: React.FC = () => {
 
             <button
               onClick={() => openModal("wallpaper")}
-              className="hidden xl:flex items-center gap-1 px-2.5 py-1 rounded-md hover:bg-[var(--dg-hover)] font-medium transition-colors cursor-pointer"
+              className="hidden 2xl:flex items-center gap-1 px-2 py-1 rounded-md hover:bg-[var(--dg-hover)] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Film className="w-3.5 h-3.5 text-[var(--dg-fg-sec)]" />
               壁纸中心
             </button>
           </div>
 
+          {/* Dedicated Window Drag Spacer (only active in windowed mode — never blocks left/right buttons!) */}
+          <div
+            className="flex-1 h-full min-w-[8px]"
+            data-tauri-drag-region={settings.desktopMode === "windowed" ? "" : undefined}
+          />
+
           {/* Right macOS Menu Bar Status Icons + Live IM Unread Pill + Windows System Tray Cluster */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 shrink-0 whitespace-nowrap">
             {/* Real-time IM Unread Message Pill (shows which chat apps got new messages!) */}
             {unreadAlerts.length > 0 && (
               <button
@@ -863,10 +904,10 @@ export const DesktopApp: React.FC = () => {
               </button>
             )}
 
-            {/* Live Windows System Tray Mirrored Icons (top 4 promoted/active tray apps) */}
+            {/* Live Windows System Tray Mirrored Icons (larger 22px crisp Retina icons, top 6 apps!) */}
             {trayApps.length > 0 && (
-              <div className="hidden lg:flex items-center gap-0.5 pr-1 mr-0.5 border-r border-[var(--dg-divider)]">
-                {trayApps.slice(0, 4).map((ta) => {
+              <div className="hidden lg:flex items-center gap-1 pr-1.5 mr-1 border-r border-[var(--dg-divider)]">
+                {trayApps.slice(0, 6).map((ta) => {
                   const taExe = ta.exePath.toLowerCase();
                   const taName = ta.name.toLowerCase();
                   const taUnread = unreadAlerts.find(
@@ -881,6 +922,7 @@ export const DesktopApp: React.FC = () => {
                   return (
                     <button
                       key={ta.id}
+                      data-testid="menubar-tray-icon"
                       title={
                         taUnread
                           ? `${ta.name} · ${
@@ -888,15 +930,16 @@ export const DesktopApp: React.FC = () => {
                                 ? `有 ${taUnread.unreadCount} 条新消息`
                                 : "收到新消息"
                             }（点击直达）`
-                          : `${ta.tooltip}（点击切出窗口）`
+                          : `${ta.tooltip}（点击切出已有窗口）`
                       }
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         if (taUnread) {
                           api.clearAppUnread(taUnread.appKey, taUnread.hwnd || undefined);
                         }
                         api.activateSystemTrayApp(ta.pid, ta.exePath);
                       }}
-                      className={`relative w-6 h-6 rounded-md hover:bg-[var(--dg-hover)] flex items-center justify-center transition-colors cursor-pointer ${
+                      className={`relative w-8 h-8 rounded-lg hover:bg-[var(--dg-hover)] flex items-center justify-center transition-colors cursor-pointer ${
                         taUnread ? "dg-unread-bounce" : ""
                       }`}
                     >
@@ -905,13 +948,13 @@ export const DesktopApp: React.FC = () => {
                           src={ta.iconUrl}
                           alt={ta.name}
                           draggable={false}
-                          className="w-4 h-4 object-contain"
+                          className="w-5.5 h-5.5 object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.18)]"
                         />
                       ) : (
-                        <span className="w-2 h-2 rounded-full bg-[var(--dg-accent)]" />
+                        <span className="w-2.5 h-2.5 rounded-full bg-[var(--dg-accent)]" />
                       )}
                       {taUnread && (
-                        <span className="pointer-events-none absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-[#FF3B30] ring-1 ring-white shadow-xs" />
+                        <span className="pointer-events-none absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-[#FF3B30] ring-1 ring-white shadow-xs" />
                       )}
                     </button>
                   );
@@ -948,7 +991,7 @@ export const DesktopApp: React.FC = () => {
               </button>
 
               {trayMenuOpen && (
-                <div className="absolute top-8 right-0 w-80 rounded-[16px] dg-glass-strong backdrop-blur-2xl p-3 shadow-2xl flex flex-col gap-2.5 z-[1200] text-[var(--dg-fg)]">
+                <div className="absolute top-9 right-0 w-[360px] rounded-[16px] dg-glass-strong backdrop-blur-2xl p-3.5 shadow-2xl flex flex-col gap-2.5 z-[1200] text-[var(--dg-fg)]">
                   <div className="flex items-center justify-between px-1">
                     <span className="text-[11.5px] font-bold">
                       Windows 系统托盘 ({trayApps.length})
@@ -1006,7 +1049,7 @@ export const DesktopApp: React.FC = () => {
                         暂未检测到托盘常驻应用
                       </div>
                     ) : (
-                      <div className="grid grid-cols-4 gap-1 max-h-52 overflow-y-auto dg-scroll">
+                      <div className="grid grid-cols-4 gap-1.5 max-h-64 overflow-y-auto dg-scroll">
                         {trayApps.map((ta) => (
                           <button
                             key={ta.id}
@@ -1015,21 +1058,21 @@ export const DesktopApp: React.FC = () => {
                               api.activateSystemTrayApp(ta.pid, ta.exePath);
                               setTrayMenuOpen(false);
                             }}
-                            className="flex flex-col items-center gap-1 p-1.5 rounded-xl hover:bg-[var(--dg-hover)] transition-colors cursor-pointer min-w-0"
+                            className="flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-[var(--dg-hover)] transition-colors cursor-pointer min-w-0"
                           >
-                            <div className="w-7 h-7 flex items-center justify-center shrink-0">
+                            <div className="w-11 h-11 flex items-center justify-center shrink-0">
                               {ta.iconUrl ? (
                                 <img
                                   src={ta.iconUrl}
                                   alt={ta.name}
                                   draggable={false}
-                                  className="w-6 h-6 object-contain drop-shadow-xs"
+                                  className="w-9 h-9 object-contain drop-shadow-sm"
                                 />
                               ) : (
-                                <HardDrive className="w-5 h-5 text-[var(--dg-accent)]" />
+                                <HardDrive className="w-7 h-7 text-[var(--dg-accent)]" />
                               )}
                             </div>
-                            <span className="w-full text-center text-[10px] font-medium truncate">
+                            <span className="w-full text-center text-[11px] font-medium truncate">
                               {ta.name}
                             </span>
                           </button>
@@ -1073,7 +1116,7 @@ export const DesktopApp: React.FC = () => {
               )}
             </div>
 
-            <div className="hidden md:flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-[11px] text-[var(--dg-fg-sec)] tabular">
+            <div className="hidden 2xl:flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-[11px] text-[var(--dg-fg-sec)] tabular">
               <span className="flex items-center gap-1">
                 <Cpu className="w-3 h-3" />
                 {Math.round(telemetry.cpuUsage)}%
@@ -1482,42 +1525,120 @@ export const DesktopApp: React.FC = () => {
             </div>
 
             <button
+              data-testid="menubar-search-btn"
               title="Spotlight 快速搜索 (Alt+Space)"
-              onClick={() => (isTauri() ? api.toggleSearchWindow() : showToast("Alt+Space 快速搜索"))}
-              className="p-1.5 rounded-md hover:bg-[var(--dg-hover)] text-[var(--dg-fg)] cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeAllPopovers();
+                if (isTauri()) api.toggleSearchWindow();
+                else showToast("Alt+Space 快速搜索");
+              }}
+              className="w-7.5 h-7.5 rounded-lg hover:bg-[var(--dg-hover)] flex items-center justify-center text-[var(--dg-fg)] cursor-pointer transition-colors"
             >
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-4 h-4" />
             </button>
 
             <button
+              data-testid="menubar-theme-btn"
               title={isDark ? "切换为 macOS 浅色毛玻璃" : "切换为 macOS 深空灰暗色"}
-              onClick={() =>
+              onClick={(e) => {
+                e.stopPropagation();
+                closeAllPopovers();
                 updateSettings({
                   themeStyle: isDark ? "macos-light" : "macos-dark",
-                })
-              }
-              className="p-1.5 rounded-md hover:bg-[var(--dg-hover)] text-[var(--dg-fg)] cursor-pointer"
+                });
+              }}
+              className="w-7.5 h-7.5 rounded-lg hover:bg-[var(--dg-hover)] flex items-center justify-center text-[var(--dg-fg)] cursor-pointer transition-colors"
             >
-              {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
             <button
+              data-testid="menubar-settings-btn"
               title="系统偏好设置与控制中心"
-              onClick={() => openModal("settings")}
-              className="p-1.5 rounded-md hover:bg-[var(--dg-hover)] text-[var(--dg-fg)] cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeAllPopovers();
+                openModal("settings");
+              }}
+              className="w-7.5 h-7.5 rounded-lg hover:bg-[var(--dg-hover)] flex items-center justify-center text-[var(--dg-fg)] cursor-pointer transition-colors"
             >
-              <Settings className="w-3.5 h-3.5" />
+              <Settings className="w-4 h-4" />
             </button>
 
             <button
               title="打开 Windows 通知中心"
-              onClick={() => api.triggerWindowsSystemPanel("notifications")}
-              className="text-[12px] font-semibold tabular pl-1 pr-0.5 py-0.5 rounded-md hover:bg-[var(--dg-hover)] cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeAllPopovers();
+                api.triggerWindowsSystemPanel("notifications");
+              }}
+              className="text-[12.5px] font-semibold tabular pl-1.5 pr-1 py-1 rounded-lg hover:bg-[var(--dg-hover)] cursor-pointer"
             >
               {clockText}
             </button>
           </div>
         </header>
+      )}
+
+      {/* Instant Floating macOS IM Notification Banner (pops <5ms on new WeChat/Epoint/QQ message, 0% idle GPU!) */}
+      {imBanner && (
+        <div
+          data-testid="im-floating-banner"
+          className="fixed top-[48px] right-4 z-[1400] w-[320px] rounded-[16px] dg-glass-strong backdrop-blur-2xl p-3 shadow-2xl border border-[#FF3B30]/35 flex items-center gap-3 text-[var(--dg-fg)] animate-[fadeIn_160ms_ease-out]"
+        >
+          <div className="relative w-11 h-11 rounded-[12px] bg-[var(--dg-subtle)] flex items-center justify-center shrink-0">
+            {imBanner.iconUrl ? (
+              <img
+                src={imBanner.iconUrl}
+                alt={imBanner.appName}
+                draggable={false}
+                className="w-9 h-9 object-contain drop-shadow-sm"
+              />
+            ) : (
+              <MessageCircle className="w-6 h-6 text-[#34C759]" />
+            )}
+            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF3B30] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white tabular">
+              {imBanner.unreadCount > 99 ? "99+" : imBanner.unreadCount || "!"}
+            </span>
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[12.5px] font-bold truncate flex items-center gap-1.5">
+              <span>{imBanner.appName}</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#FF3B30]/14 text-[#FF3B30] font-semibold">
+                新消息
+              </span>
+            </div>
+            <div className="text-[11px] text-[var(--dg-fg-muted)] mt-0.5 truncate">
+              {imBanner.unreadCount > 0
+                ? `收到 ${imBanner.unreadCount} 条未读消息，点击直达窗口`
+                : "窗口闪烁提醒，点击立即查看"}
+            </div>
+          </div>
+          <div className="flex flex-col gap-1 shrink-0">
+            <button
+              onClick={() => {
+                const target = imBanner;
+                setImBanner(null);
+                api.clearAppUnread(target.appKey, target.hwnd || undefined);
+                if (target.hwnd) {
+                  api.toggleRunningWindow(target.hwnd);
+                } else {
+                  api.activateSystemTrayApp(target.pid, target.exePath || target.appName);
+                }
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[#007AFF] hover:opacity-90 text-white text-[11px] font-semibold cursor-pointer"
+            >
+              查看
+            </button>
+            <button
+              onClick={() => setImBanner(null)}
+              className="px-2.5 py-0.5 rounded-lg bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] text-[10px] text-[var(--dg-fg-muted)] cursor-pointer"
+            >
+              忽略
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Layer 2: Interactive Desktop Widgets Canvas with macOS Stage Depth-of-Field */}

@@ -11,10 +11,22 @@
 
 use crate::icons::extract_and_cache_icon;
 use crate::win32_desktop::{peek_native_taskbar_temporarily, send_win_chord, shell_open};
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 use sysinfo::{ProcessesToUpdate, System};
+
+static TRAY_CACHE: OnceLock<Mutex<(u64, Vec<SystemTrayApp>)>> = OnceLock::new();
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,11 +72,12 @@ fn is_noise_process(leaf_lower: &str) -> bool {
 /// Well-known Windows tray-resident apps (ensures Windows 10 compatibility where NotifyIconSettings does not exist).
 fn known_tray_fallback_label(leaf_lower: &str) -> Option<&'static str> {
     match leaf_lower {
-        "wechat.exe" => Some("微信"),
+        "wechat.exe" | "weixin.exe" => Some("微信"),
         "wxwork.exe" => Some("企业微信"),
         "feishu.exe" | "lark.exe" => Some("飞书"),
         "qq.exe" | "tim.exe" => Some("QQ"),
         "dingtalk.exe" => Some("钉钉"),
+        "epointim.exe" | "epointmsg.exe" | "epoint.exe" | "newpoint.exe" => Some("新点即时通讯"),
         "foxmail.exe" => Some("Foxmail"),
         "hipstray.exe" => Some("火绒安全"),
         "todesk.exe" => Some("ToDesk"),
@@ -87,7 +100,17 @@ fn known_tray_fallback_label(leaf_lower: &str) -> Option<&'static str> {
 }
 
 /// Lists currently running Windows system-tray applications with their crisp 128x128 Retina icons.
+/// Uses a 3-second TTL cache so rapid Dock + MenuBar + CLI queries never rescan 300+ OS processes!
 pub fn list_running_tray_apps() -> Vec<SystemTrayApp> {
+    let cache = TRAY_CACHE.get_or_init(|| Mutex::new((0, Vec::new())));
+    let now = now_ms();
+    {
+        let guard = cache.lock();
+        if now.saturating_sub(guard.0) < 3000 && !guard.1.is_empty() {
+            return guard.1.clone();
+        }
+    }
+
     let mut sys = System::new();
     sys.refresh_processes(ProcessesToUpdate::All, true);
 
@@ -227,19 +250,27 @@ pub fn list_running_tray_apps() -> Vec<SystemTrayApp> {
             .cmp(&a.promoted)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
-    list.truncate(24);
+    list.truncate(28);
+    {
+        let cache = TRAY_CACHE.get_or_init(|| Mutex::new((0, Vec::new())));
+        let mut guard = cache.lock();
+        *guard = (now_ms(), list.clone());
+    }
     list
 }
 
-/// Restores & brings a tray application window to the foreground; if the app hides its HWND while in
-/// the tray (WeChat/WXWork/Foxmail/Huorong), re-invoking the single-instance exe pops it open cleanly.
+/// Restores & brings a tray application window to the foreground across ALL processes sharing the
+/// same exe (including multi-process Electron/WeChat/Epoint apps and hidden tray windows),
+/// avoiding accidental duplicate launches!
 pub fn activate_tray_app(pid: u32, exe_path: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        if crate::win32_desktop::focus_process_window(pid) {
+        if crate::win32_desktop::focus_app_by_pid_or_exe(pid, exe_path, "") {
             return Ok(());
         }
     }
+    // Only fall back to invoking exe when no visible/hidden main HWND existed (e.g. pure single-instance
+    // tray apps like WeChat/WXWork/QQ/Epoint that signal their running instance to reopen via launcher).
     if !exe_path.trim().is_empty() && Path::new(exe_path).exists() {
         return shell_open(exe_path, false);
     }

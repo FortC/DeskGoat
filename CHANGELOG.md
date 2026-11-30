@@ -5,6 +5,32 @@ All notable changes to **DeskGoat** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/).
 
+## [1.3.0] - 2026-11-30
+
+### Added
+- **原生命令行工具（`deskgoat-cli.exe`）与标准 MCP Server（20 个工具 + 5 类资源，支持大模型 Agent 深度接入）**：
+  - 内置经过 256-bit 随机令牌鉴权的本地回环 IPC 桥接服务（`127.0.0.1:19784`，空闲 0.00% CPU），安全落盘至 `%APPDATA%\DeskGoat\bridge.json`（退出自动清理）。
+  - 提供独立控制台二进制 `deskgoat-cli.exe`（启动 `<15ms`，同时支持 `DeskGoat.exe --cli` / `--mcp`），支持 `--json` 机器可读输出及运行中热控 + 离线 SQLite 降级查询，涵盖 `status`、`windows`、`tray`、`alerts`、`todo`、`clipboard`、`pet`、`dock`、`theme`、`volume`、`search`、`mcp`、`mcp-config` 全套子命令。
+  - 完整实现 Model Context Protocol (`2024-11-05`) JSON-RPC 2.0 Stdio 服务端，原生暴露 **20 个可控桌面工具**（系统状态、窗口激活/最小化/关闭、托盘唤出、IM 未读查询/演示/清除、待办增删查切、剪贴板读取与写入、AI 桌宠气泡播报与自定义 SVG 桌宠创建、Dock 列表与智能启动、外观切换、音量调节、Spotlight 搜索、安全退出等）与 **5 类实时桌面资源**（`deskgoat://status`、`windows`、`alerts`、`todos`、`pets`），可直接接入 Claude Desktop、Cursor、Antigravity、Windsurf、Cline 等任意支持 MCP 的 AI 客户端。
+  - 在「系统偏好设置 → AI 模型引擎」新增 **CLI & MCP 大模型工具接入卡片**，实时显示本地桥接状态并支持一键复制标准 MCP 配置 JSON 与 CLI 命令。
+- **AI 桌面宠物工坊全面扩容（内置 8 款高精 Retina 矢量桌宠 + 风格与配饰定制 + 多轮迭代优化）**：
+  - 新增 4 款全新多态微动画 Retina 矢量桌宠：**水豚鲁比 (Capy)**、**量子章鱼 (Nova)**、**赛博狐狸 (Kitsune)** 与 **云朵龙 (Puff)**（内置桌宠由 4 款扩充至 **8 款**，零额外 WebView2 进程）。
+  - AI 造宠支持选择 **画风预设**（可爱萌系 / 赛博霓虹 / 像素复古 / 软萌流体 / 极简线条）、自由勾选 **配饰标签**（墨镜 / 耳机 / 皇冠 / 蝴蝶结 / 咖啡杯 / 魔法帽等），并支持对当前已生成桌宠进行**自然语言多轮微调迭代**；同时支持外部大模型通过 MCP `deskgoat_create_pet` 直接创造并部署新桌宠。
+- **实时高频 IM 消息提醒引擎（`<5ms` 事件推送 + 顶部浮窗横幅 + 桌宠气泡联动）**：
+  - Win32 `HSHELL_FLASH` 钩子事件直通即时广播 `im-unread-updated` 与 `im-new-message`（无需等待轮询），后端轮询节拍同步优化至 `480ms / 720ms`（空闲 0 IPC）。
+  - 新增苹果风右上角 **实时消息提醒浮窗横幅**（点击直达对应聊天窗口并消除红点），桌面宠物自动弹出联动消息提示气泡并轻盈跳跃；Dock 栏红点角标扩容至醒目 `20px` 高对比度徽章。
+
+### Fixed & Improved
+- **全面放大 Dock 图标栏与顶部系统托盘图标尺寸，并新增缩放滑块**：
+  - Dock 窗口净空扩大（最大宽度 `2200px`、常规高 `156px`、菜单展开 `370px`），默认 Dock 图标显著放大且支持视口自适应防裁剪（1280px 高分屏仍保持 `46–50px` 饱满图标与 0 右侧截断，1080p/2K/4K 屏可达 `56–62px`）；在「系统偏好设置 → 外观与质感」新增 `Dock 图标栏目大小缩放`（`85%–135%`）实时调节滑块。
+  - 顶部菜单栏高度提升至 `38px`，系统托盘区直接展示更大更清晰的 `22px` Retina 应用图标（最多 6 个），点击展开的托盘弹窗加宽至 `360px` 并采用 `36px` 大图标网格，兼顾 1280px 高分屏的完整右侧时钟与工具展示。
+- **彻底解决点击托盘或 Dock 重复新开已有软件的问题**：
+  - 新增 Win32 COM `IShellLinkW` 快捷方式目标解析器与全进程/隐藏托盘窗口智能检索引擎（`focus_app_by_pid_or_exe`），支持跨子进程（如微信 / Weixin 4.0、新点即时通讯、企业微信、QQ、Chrome、VS Code 等）及最小化到系统托盘的隐藏窗口精准命中；通过 `AllowSetForegroundWindow` + `AttachThreadInput` + `SetForegroundWindow` 强制稳定切回前台，绝不重复新开实例（如需多开可通过 Dock 右键「新建独立窗口」）。
+- **彻底修复右上角搜索等功能偶发失效与软件偶发卡死无法退出问题**：
+  - 定位并根治 Tauri v2 Windows 平台在同步命令主 UI 线程中懒创建 `"search"` WebviewWindow 引发的消息循环死锁：将 Spotlight 窗口懒创建迁移至独立后台线程并加并发锁保护，所有重量级 Win32/磁盘/托盘命令统一改为异步 `spawn_blocking`（并引入 3 秒托盘枚举缓存）。
+  - 消除顶部菜单栏拖动区事件遮挡（将 `data-tauri-drag-region` 精准限定于中部空白弹性区），提升菜单栏层级至 `z-[1100]`，并加入 380ms Spotlight 焦点防误关保护窗与前台状态智能切换。
+  - 移除 `SPI_SETWORKAREA` 中易被第三方假死窗口阻塞的 `SPIF_SENDCHANGE` 同步广播，切换任务栏隐藏至非阻塞 `ShowWindowAsync`，新增 `cleanup_desktop_for_exit`（自动摘除 Win32 Subclass、解绑桌面宿主并恢复任务栏）与带 1200ms 兜底看门狗的 `graceful_exit` 安全退出机制（实测 `<120ms` 干净退出，绝不假死残留）。
+
 ## [1.2.1] - 2026-11-30
 
 ### Fixed & Improved

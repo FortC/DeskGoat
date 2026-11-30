@@ -10,7 +10,11 @@ import {
   X,
 } from "lucide-react";
 import { useDeskStore } from "../../store/useDeskStore";
-import { AI_PET_PROMPT_IDEAS } from "../../lib/petPresets";
+import {
+  AI_PET_PROMPT_IDEAS,
+  PET_ACCESSORY_CHIPS,
+  PET_ART_STYLES,
+} from "../../lib/petPresets";
 import { api, isTauri } from "../../lib/tauri";
 import type { AiPet, AiPetDraft } from "../../types";
 
@@ -26,11 +30,20 @@ export const PetStudioModal: React.FC = () => {
   const showToast = useDeskStore((s) => s.showToast);
 
   const [prompt, setPrompt] = useState("");
+  const [artStyle, setArtStyle] = useState<string>(PET_ART_STYLES[0].id);
+  const [accessories, setAccessories] = useState<string[]>([]);
+  const [refineNote, setRefineNote] = useState("");
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<AiPetDraft | null>(null);
 
-  const handleGenerate = async () => {
+  const toggleAccessory = (acc: string) => {
+    setAccessories((prev) =>
+      prev.includes(acc) ? prev.filter((x) => x !== acc) : prev.length < 4 ? [...prev, acc] : prev
+    );
+  };
+
+  const handleGenerate = async (isRefine = false) => {
     if (!prompt.trim() || generating) return;
     setGenerating(true);
     setError(null);
@@ -38,8 +51,15 @@ export const PetStudioModal: React.FC = () => {
       if (!isTauri()) {
         throw new Error("请在桌面客户端中运行以调用 AI 接口生成专属矢量桌宠");
       }
-      const res = await api.aiGeneratePet({ prompt: prompt.trim() });
+      const res = await api.aiGeneratePet({
+        prompt: prompt.trim(),
+        artStyle,
+        accessories: accessories.length > 0 ? accessories : undefined,
+        refineNote: isRefine && refineNote.trim() ? refineNote.trim() : undefined,
+        previousSvg: isRefine && draft?.svgMarkup ? draft.svgMarkup : undefined,
+      });
       setDraft(res);
+      if (isRefine) setRefineNote("");
       showToast(`AI 已为你创作出专属桌宠「${res.name}」！`);
     } catch (e: any) {
       setError(String(e));
@@ -232,17 +252,67 @@ export const PetStudioModal: React.FC = () => {
             <textarea
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              rows={3}
+              rows={2}
               placeholder="描述你想创造的桌宠外观、配饰与说话性格，例如：戴圆框眼镜的毒舌程序员橘猫，说话冷幽默但很关心主人..."
-              className="w-full bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-xl p-3 text-xs text-[var(--dg-fg)] placeholder:text-[var(--dg-fg-muted)] outline-none focus:border-[var(--dg-accent)] resize-none"
+              className="w-full bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-xl p-2.5 text-xs text-[var(--dg-fg)] placeholder:text-[var(--dg-fg-muted)] outline-none focus:border-[var(--dg-accent)] resize-none"
             />
+
+            {/* Art Style Selector */}
+            <div>
+              <div className="text-[10.5px] font-semibold text-[var(--dg-fg-muted)] mb-1.5">
+                画风与材质风格
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {PET_ART_STYLES.map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setArtStyle(st.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold border transition-colors cursor-pointer ${
+                      artStyle === st.id
+                        ? "bg-[var(--dg-accent)] text-white border-[var(--dg-accent)]"
+                        : "bg-[var(--dg-input-bg)] border-[var(--dg-divider)] text-[var(--dg-fg-sec)] hover:bg-[var(--dg-hover)]"
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Accessory Quick-Mix Chips */}
+            <div>
+              <div className="text-[10.5px] font-semibold text-[var(--dg-fg-muted)] mb-1.5">
+                自由叠加配饰元素（最多选 4 项）
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {PET_ACCESSORY_CHIPS.map((acc) => {
+                  const picked = accessories.includes(acc);
+                  return (
+                    <button
+                      key={acc}
+                      type="button"
+                      onClick={() => toggleAccessory(acc)}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors cursor-pointer ${
+                        picked
+                          ? "bg-[#34C759]/18 border-[#34C759] text-[#248A3D]"
+                          : "bg-[var(--dg-input-bg)] border-[var(--dg-divider)] text-[var(--dg-fg-sec)] hover:bg-[var(--dg-hover)]"
+                      }`}
+                    >
+                      {picked ? "✓ " : "+ "}
+                      {acc}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="flex flex-wrap gap-1.5">
               {AI_PET_PROMPT_IDEAS.map((idea) => (
                 <button
                   key={idea}
                   onClick={() => setPrompt(idea)}
-                  className="px-2.5 py-1 rounded-full bg-[var(--dg-input-bg)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-[10.5px] text-[var(--dg-fg-sec)] text-left cursor-pointer"
+                  className="px-2.5 py-1 rounded-full bg-[var(--dg-input-bg)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-[10px] text-[var(--dg-fg-sec)] text-left cursor-pointer"
                 >
                   {idea}
                 </button>
@@ -250,7 +320,7 @@ export const PetStudioModal: React.FC = () => {
             </div>
 
             <button
-              onClick={handleGenerate}
+              onClick={() => handleGenerate(false)}
               disabled={!prompt.trim() || generating}
               className="w-full py-2.5 rounded-xl bg-[var(--dg-accent)] text-white font-semibold text-xs flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-45 cursor-pointer shadow-sm"
             >
@@ -264,6 +334,10 @@ export const PetStudioModal: React.FC = () => {
                 </>
               )}
             </button>
+
+            <div className="text-[10.5px] text-[var(--dg-fg-muted)] px-1">
+              提示：亦可在 Claude / Antigravity / Cursor 中接入 DeskGoat MCP（<code className="font-mono">deskgoat_create_pet</code>）由外部大模型直接创作并召唤新桌宠！
+            </div>
 
             {error && (
               <div className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-500/25 text-rose-500 text-[11px] break-all">
@@ -284,11 +358,30 @@ export const PetStudioModal: React.FC = () => {
                       onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                       className="font-bold text-[13.5px] bg-transparent border-b border-[var(--dg-divider)] outline-none"
                     />
-                    <div className="text-[11px] text-[var(--dg-fg-sec)]">{draft.roleTitle}</div>
+                    <input
+                      value={draft.roleTitle}
+                      onChange={(e) => setDraft({ ...draft, roleTitle: e.target.value })}
+                      className="text-[11px] text-[var(--dg-fg-sec)] bg-transparent border-b border-transparent focus:border-[var(--dg-divider)] outline-none"
+                    />
                     <div className="text-[10.5px] text-[var(--dg-fg-muted)]">
                       “{draft.greeting}”
                     </div>
                   </div>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    value={refineNote}
+                    onChange={(e) => setRefineNote(e.target.value)}
+                    placeholder="想继续微调？如：换一副酷墨镜、配色更清爽..."
+                    className="flex-1 bg-[var(--dg-subtle)] border border-[var(--dg-divider)] rounded-lg px-2.5 py-1.5 text-[11px] outline-none focus:border-[var(--dg-accent)]"
+                  />
+                  <button
+                    disabled={generating || !refineNote.trim()}
+                    onClick={() => handleGenerate(true)}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--dg-accent-soft)] hover:bg-[var(--dg-accent)] text-[var(--dg-accent-fg)] hover:text-white text-[11px] font-semibold disabled:opacity-40 cursor-pointer shrink-0 transition-colors"
+                  >
+                    AI 微调
+                  </button>
                 </div>
                 <button
                   onClick={handleSaveDraft}

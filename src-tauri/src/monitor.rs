@@ -109,9 +109,9 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                     }
                 }
 
-                // Refresh live running Windows apps & IM unread notifications (840ms when Dock shown,
-                // 1680ms when Dock hidden so MenuBar unread pill stays live) — emits ONLY on diff (0 IPC at idle!)
-                let poll_im = (dock_shown && win_poll_tick % 7 == 1) || (win_poll_tick % 14 == 1);
+                // Refresh live running Windows apps & IM unread notifications (~480ms when Dock shown,
+                // ~720ms when Dock hidden so MenuBar & floating banner react rapidly; 0 IPC at idle!)
+                let poll_im = (dock_shown && win_poll_tick % 4 == 1) || (win_poll_tick % 6 == 1);
                 if poll_im {
                     let mut current = list_running_windows();
                     let alerts = crate::im_notify::enrich_windows_and_collect_alerts(&mut current);
@@ -122,6 +122,17 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                         }
                     }
                     if alerts != last_alerts {
+                        // Emit instant floating banner notification for any newly arrived or incremented IM alert
+                        for a in &alerts {
+                            let prev = last_alerts.iter().find(|p| p.app_key == a.app_key);
+                            let is_new = match prev {
+                                None => true,
+                                Some(p) => a.unread_count > p.unread_count || a.updated_at > p.updated_at,
+                            };
+                            if is_new {
+                                let _ = dock_app.emit("im-new-message", a);
+                            }
+                        }
                         last_alerts = alerts.clone();
                         let _ = dock_app.emit("im-unread-updated", &alerts);
                     }

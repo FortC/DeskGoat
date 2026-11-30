@@ -1,11 +1,14 @@
 mod ai_client;
 mod classifier;
+mod cli;
 mod clipboard;
 mod commands;
 mod db;
 mod hardware_control;
 mod icons;
 mod im_notify;
+mod ipc_bridge;
+mod mcp_server;
 mod media_protocol;
 mod models;
 mod monitor;
@@ -15,6 +18,10 @@ mod tray_bridge;
 mod updater;
 mod watcher;
 mod win32_desktop;
+
+pub fn run_cli_main(args: &[String]) -> i32 {
+    cli::run_cli(args)
+}
 
 use state::AppState;
 use tauri::{
@@ -83,7 +90,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 commands::trigger_desktop_action(app_handle.clone(), "open_pet_chat".to_string());
             }
             "tray_search" => {
-                commands::toggle_search_window(app_handle.clone());
+                commands::toggle_search_window_sync(app_handle.clone());
             }
             "tray_ai" => {
                 commands::trigger_desktop_action(app_handle.clone(), "open_ai_studio".to_string());
@@ -134,9 +141,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 commands::trigger_desktop_action(app_handle.clone(), "open_settings".to_string());
             }
             "tray_quit" => {
-                win32_desktop::restore_native_desktop_icons_if_hidden();
-                win32_desktop::restore_taskbar_if_modified();
-                app_handle.exit(0);
+                commands::graceful_exit(app_handle.clone());
             }
             _ => {}
         })
@@ -150,7 +155,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 if win32_desktop::is_native_standby() {
                     commands::restore_deskgoat_mode(tray.app_handle().clone());
                 } else {
-                    commands::toggle_search_window(tray.app_handle().clone());
+                    commands::toggle_search_window_sync(tray.app_handle().clone());
                 }
             }
         })
@@ -184,6 +189,16 @@ pub fn run() {
             return;
         }
     }
+    // Fast-path MCP JSON-RPC stdio server (`DeskGoat.exe --mcp`, zero GUI/WebView2 overhead!)
+    if args.len() >= 2 && args[1] == "--mcp" {
+        mcp_server::run_mcp_stdio();
+        return;
+    }
+    // Fast-path native CLI (`DeskGoat.exe --cli <cmd> ...`, zero GUI/WebView2 overhead!)
+    if args.len() >= 2 && args[1] == "--cli" {
+        let code = cli::run_cli(&args[2..]);
+        std::process::exit(code);
+    }
 
     // Lean WebView2 runtime defaults (disables unused Edge PDF/SmartScreen/telemetry subsystems
     // inside DeskGoat's embedded WebView2 to trim RAM without touching rendering quality!)
@@ -208,7 +223,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app_handle, _args, _cwd| {
             // Focus Spotlight search when a second instance is triggered
-            commands::toggle_search_window(app_handle.clone());
+            commands::toggle_search_window_sync(app_handle.clone());
         }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -229,7 +244,7 @@ pub fn run() {
                                 "open_pet_chat".to_string(),
                             );
                         } else {
-                            commands::toggle_search_window(app_handle.clone());
+                            commands::toggle_search_window_sync(app_handle.clone());
                         }
                     }
                 })
@@ -252,6 +267,9 @@ pub fn run() {
             commands::scan_folder_portal,
             commands::inspect_single_file,
             commands::launch_target,
+            commands::activate_or_launch_dock_app,
+            commands::quit_deskgoat,
+            commands::get_bridge_info,
             commands::open_safe_url,
             commands::reveal_in_explorer,
             commands::upsert_todo,
@@ -372,7 +390,9 @@ pub fn run() {
                 let search_clone = search_win.clone();
                 search_win.on_window_event(move |ev| {
                     if let tauri::WindowEvent::Focused(false) = ev {
-                        let _ = search_clone.hide();
+                        if !commands::should_ignore_spotlight_blur() {
+                            let _ = search_clone.hide();
+                        }
                     }
                 });
             }
@@ -399,10 +419,12 @@ pub fn run() {
             // 6. Setup System Tray
             let _ = setup_tray(app);
 
-            // 7. Start Native Desktop FS Watcher, Clipboard History Listener, Shell Flash IM Listener, Telemetry Monitor, and Indexer
+            // 7. Start Native Desktop FS Watcher, Clipboard History Listener, Shell Flash IM Listener,
+            //    Loopback CLI/MCP IPC Bridge, Telemetry Monitor, and Indexer
             watcher::start_desktop_watcher(handle.clone());
             clipboard::start_clipboard_listener(handle.clone());
-            im_notify::start_shell_flash_listener();
+            im_notify::start_shell_flash_listener(handle.clone());
+            ipc_bridge::start_ipc_bridge(handle.clone());
             monitor::start_telemetry_monitor(handle.clone());
             {
                 let idx_handle = handle.clone();
@@ -435,9 +457,9 @@ pub fn run() {
 
     app.run(|_app_handle, event| {
         if let RunEvent::Exit | RunEvent::ExitRequested { .. } = event {
-            // Always guarantee native Explorer desktop icons & Windows Taskbar are restored cleanly on exit!
-            win32_desktop::restore_native_desktop_icons_if_hidden();
-            win32_desktop::restore_taskbar_if_modified();
+            // Always guarantee native Explorer desktop icons, Windows Taskbar & bridge file clean up on exit!
+            ipc_bridge::cleanup_bridge_file();
+            win32_desktop::cleanup_desktop_for_exit();
         }
     });
 }

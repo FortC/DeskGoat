@@ -444,18 +444,36 @@ pub async fn generate_ai_pet(
     }
 
     let endpoint = format!("{}/chat/completions", cfg.base_url.trim_end_matches('/'));
-    let client = Client::builder()
-        .timeout(std::time::Duration::from_secs(90))
+    let mut builder = Client::builder().timeout(std::time::Duration::from_secs(90));
+    if is_local {
+        builder = builder.no_proxy();
+    }
+    let client = builder
         .build()
         .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
 
+    let mut user_spec = format!("请为我设计一只桌面宠物：{}", req.prompt.trim());
+    if let Some(style) = req.art_style.as_deref().filter(|s| !s.trim().is_empty()) {
+        user_spec.push_str(&format!("\n艺术画风要求：{}", style.trim()));
+    }
+    if let Some(acc) = req.accessories.as_ref().filter(|v| !v.is_empty()) {
+        user_spec.push_str(&format!("\n必含精致配饰元素：{}", acc.join("、")));
+    }
+    if let Some(refine) = req.refine_note.as_deref().filter(|s| !s.trim().is_empty()) {
+        user_spec.push_str(&format!("\n在已有设计基础上的迭代优化要求：{}", refine.trim()));
+    }
+    if let Some(prev) = req.previous_svg.as_deref().filter(|s| !s.trim().is_empty()) {
+        let trimmed_prev: String = prev.chars().take(1800).collect();
+        user_spec.push_str(&format!("\n参考原 SVG 结构（可保留主体轮廓并升级细节）：\n{}", trimmed_prev));
+    }
+
     let body = serde_json::json!({
         "model": cfg.model,
-        "temperature": cfg.temperature.clamp(0.4, 1.0),
+        "temperature": cfg.temperature.clamp(0.45, 1.0),
         "stream": false,
         "messages": [
             { "role": "system", "content": PET_CREATOR_PROMPT },
-            { "role": "user", "content": format!("请为我设计一只桌面宠物：{}", req.prompt) }
+            { "role": "user", "content": user_spec }
         ]
     });
 

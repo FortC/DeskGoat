@@ -75,6 +75,7 @@ fn default_elevation() -> f32 { 1.0 }
 fn default_pet_id() -> String { "pet-goaty".to_string() }
 fn default_neg_one() -> f64 { -1.0 }
 fn default_pet_scale() -> f32 { 1.0 }
+fn default_dock_scale() -> f32 { 1.12 }
 fn default_update_channel() -> String { "stable".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -152,6 +153,9 @@ pub struct AppSettings {
     /// Pet display scale (0.75 - 1.35)
     #[serde(default = "default_pet_scale")]
     pub pet_scale: f32,
+    /// Dock icon bar display scale (0.85 - 1.35, default 1.12 larger & crisper!)
+    #[serde(default = "default_dock_scale")]
+    pub dock_scale: f32,
     /// Gray-rollout update channel: "stable" | "beta"
     #[serde(default = "default_update_channel")]
     pub update_channel: String,
@@ -194,6 +198,7 @@ impl Default for AppSettings {
             pet_x: -1.0,
             pet_y: -1.0,
             pet_scale: 1.0,
+            dock_scale: default_dock_scale(),
             update_channel: default_update_channel(),
             auto_check_updates: true,
             wallpaper: WallpaperConfig::default(),
@@ -419,6 +424,14 @@ pub struct AiPet {
 #[serde(rename_all = "camelCase")]
 pub struct AiPetGenerateRequest {
     pub prompt: String,
+    #[serde(default)]
+    pub art_style: Option<String>,
+    #[serde(default)]
+    pub accessories: Option<Vec<String>>,
+    #[serde(default)]
+    pub refine_note: Option<String>,
+    #[serde(default)]
+    pub previous_svg: Option<String>,
     pub provider_override: Option<AiProviderConfig>,
 }
 

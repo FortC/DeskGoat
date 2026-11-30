@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   Bot,
+  Copy,
   Database,
   Download,
   Eye,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   Save,
   Sparkles,
+  Terminal,
   Trash2,
   Upload,
   X,
@@ -23,7 +25,7 @@ import {
 import { useDeskStore } from "../../store/useDeskStore";
 import { AI_PROVIDER_TEMPLATES } from "../../lib/cardPresets";
 import { api, isTauri } from "../../lib/tauri";
-import type { BackupSnapshotInfo } from "../../types";
+import type { BackupSnapshotInfo, BridgeInfo } from "../../types";
 import { AboutPanel } from "./AboutPanel";
 
 const AppleSwitch: React.FC<{ checked: boolean; onChange: (v: boolean) => void }> = ({
@@ -70,14 +72,20 @@ export const SettingsBackupModal: React.FC = () => {
   const [tab, setTab] = useState<SettingsTab>(settingsInitialTab || "optics");
   const [snapshots, setSnapshots] = useState<BackupSnapshotInfo[]>([]);
   const [dataDir, setDataDir] = useState("");
+  const [bridgeInfo, setBridgeInfo] = useState<BridgeInfo | null>(null);
   const [newLayoutName, setNewLayoutName] = useState("");
   const [newLayoutDesc, setNewLayoutDesc] = useState("");
 
   const loadBackupInfo = async () => {
     if (!isTauri()) return;
-    const [list, dir] = await Promise.all([api.listLocalSnapshots(), api.getDataDirectory()]);
+    const [list, dir, bridge] = await Promise.all([
+      api.listLocalSnapshots(),
+      api.getDataDirectory(),
+      api.getBridgeInfo().catch(() => null),
+    ]);
     setSnapshots(list);
     setDataDir(dir);
+    setBridgeInfo(bridge);
   };
 
   useEffect(() => {
@@ -806,13 +814,35 @@ export const SettingsBackupModal: React.FC = () => {
                     <div>
                       <div className="font-semibold text-[var(--dg-fg)]">显示悬浮弹簧 Dock 栏</div>
                       <div className="text-[11px] text-[var(--dg-fg-muted)]">
-                        独立置顶 macOS 磨砂快捷托盘（Retina 高清图标）
+                        独立置顶 macOS 磨砂快捷托盘（大容量驻留应用 + Retina 高清图标）
                       </div>
                     </div>
                     <AppleSwitch
                       checked={settings.dockVisible}
                       onChange={(v) => updateSettings({ dockVisible: v })}
                     />
+                  </div>
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">Dock 图标栏目大小缩放</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        自由调节底部 Dock 图标整体大小（默认 112% 更大更清晰）
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0 w-44">
+                      <input
+                        type="range"
+                        min={0.85}
+                        max={1.35}
+                        step={0.03}
+                        value={settings.dockScale ?? 1.12}
+                        onChange={(e) => updateSettings({ dockScale: Number(e.target.value) })}
+                        className="flex-1 accent-[var(--dg-accent)]"
+                      />
+                      <span className="text-[11px] font-semibold tabular text-[var(--dg-accent-fg)] w-10 text-right">
+                        {Math.round((settings.dockScale ?? 1.12) * 100)}%
+                      </span>
+                    </div>
                   </div>
                   <div className="p-3.5 flex items-center justify-between gap-4">
                     <span className="font-semibold text-[var(--dg-fg)]">Dock 停靠边缘</span>
@@ -999,6 +1029,76 @@ export const SettingsBackupModal: React.FC = () => {
                       placeholder="sk-..."
                       className="w-full bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-3 py-2 text-xs text-[var(--dg-fg)] outline-none focus:border-[var(--dg-accent)]"
                     />
+                  </div>
+                </div>
+
+                {/* Native CLI & MCP Server Integration Card */}
+                <div className="pt-3 border-t border-[var(--dg-divider)] flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Terminal className="w-4 h-4 text-[var(--dg-accent)]" />
+                      <span className="font-bold text-[var(--dg-fg)]">
+                        CLI & MCP 大模型工具接入（20 个原生能力）
+                      </span>
+                    </div>
+                    <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#248A3D] font-semibold tabular">
+                      {bridgeInfo?.running
+                        ? `本地桥接在线 127.0.0.1:${bridgeInfo.port}`
+                        : "本地桥接待命"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--dg-fg-muted)] leading-relaxed">
+                    支持在 <b>Antigravity / Claude Code / Cursor / Codex</b> 中通过标准 MCP 协议（JSON-RPC stdio）或
+                    <code className="font-mono mx-1">deskgoat-cli.exe</code>
+                    直接控制 Windows 窗口、唤出托盘应用、读写待办/剪贴板、查询微信/新点未读消息、调节音量，或让外部大模型直接创作并召唤新 AI 桌面宠物。
+                  </p>
+                  <pre className="p-2.5 rounded-xl bg-[var(--dg-input-bg)] border border-[var(--dg-divider)] text-[10.5px] font-mono text-[var(--dg-fg-sec)] overflow-x-auto max-h-32">
+                    {bridgeInfo
+                      ? JSON.stringify(bridgeInfo.mcpConfig, null, 2)
+                      : JSON.stringify(
+                          {
+                            mcpServers: {
+                              deskgoat: { command: "deskgoat-cli.exe", args: ["mcp"] },
+                            },
+                          },
+                          null,
+                          2
+                        )}
+                  </pre>
+                  <div className="flex gap-2">
+                    <button
+                      data-testid="copy-mcp-config-btn"
+                      onClick={() => {
+                        const text = JSON.stringify(
+                          bridgeInfo?.mcpConfig ?? {
+                            mcpServers: {
+                              deskgoat: { command: "deskgoat-cli.exe", args: ["mcp"] },
+                            },
+                          },
+                          null,
+                          2
+                        );
+                        api
+                          .copyClipboardText(text)
+                          .catch(() => navigator.clipboard?.writeText(text));
+                        showToast("已复制 MCP 配置 JSON，可直接粘贴至 AI 客户端");
+                      }}
+                      className="flex-1 py-1.5 rounded-lg bg-[var(--dg-accent)] hover:opacity-90 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> 复制 MCP 配置 JSON
+                    </button>
+                    <button
+                      onClick={() => {
+                        const cmd = `"${bridgeInfo?.cliPath || "deskgoat-cli.exe"}" status --json`;
+                        api
+                          .copyClipboardText(cmd)
+                          .catch(() => navigator.clipboard?.writeText(cmd));
+                        showToast("已复制 CLI 测试命令");
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[var(--dg-input-bg)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-[11px] font-medium cursor-pointer"
+                    >
+                      复制 CLI 命令
+                    </button>
                   </div>
                 </div>
               </div>

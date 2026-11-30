@@ -56,6 +56,18 @@ static ALERTS: LazyAlerts = LazyAlerts::new();
 static HOOK_STARTED: AtomicBool = AtomicBool::new(false);
 static LAST_WPN_MTIME_MS: AtomicU64 = AtomicU64::new(0);
 static LAST_WPN_ARRIVAL_FT: AtomicU64 = AtomicU64::new(0);
+static HOOK_APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+fn emit_alerts_now(newly_flashed: Option<AppUnreadAlert>) {
+    use tauri::Emitter;
+    if let Some(app) = HOOK_APP_HANDLE.get() {
+        let alerts = current_unread_alerts();
+        let _ = app.emit("im-unread-updated", &alerts);
+        if let Some(alert) = newly_flashed {
+            let _ = app.emit("im-new-message", &alert);
+        }
+    }
+}
 
 fn now_secs() -> i64 {
     SystemTime::now()
@@ -267,15 +279,19 @@ pub fn trigger_demo_unread(app_name: &str, app_key: &str, exe_path: &str, hwnd: 
         None
     };
     if icon_url.is_none() {
-        if let Some(ta) = crate::commands::list_system_tray_apps()
+        if let Some(ta) = crate::tray_bridge::list_running_tray_apps()
             .into_iter()
             .find(|t| {
                 let tk = normalize_app_key(&t.exe_path);
                 let tn = t.name.to_lowercase();
+                if key == "wechat" {
+                    return tk == "wechat"
+                        || tk == "weixin"
+                        || (tn.contains("微信") && !tn.contains("企业微信"));
+                }
                 tk == key
                     || tk.contains(&key)
-                    || tn.contains(&app_name.to_lowercase())
-                    || (key == "wechat" && (tk.contains("weixin") || tn.contains("微信")))
+                    || tn == app_name.to_lowercase()
                     || (key.contains("epoint") && (tk.contains("epoint") || tn.contains("新点")))
             })
         {
@@ -558,7 +574,8 @@ pub fn current_unread_alerts() -> Vec<AppUnreadAlert> {
 /// Starts the 0.00% idle CPU Win32 Shell Hook listener (`RegisterShellHookWindow` + `HSHELL_FLASH`)
 /// so taskbar flash notifications from WeChat, Epoint, QQ, WXWork, Feishu, DingTalk, etc. are
 /// caught instantaneously even when Windows' native taskbar is blocked!
-pub fn start_shell_flash_listener() {
+pub fn start_shell_flash_listener(app: tauri::AppHandle) {
+    let _ = HOOK_APP_HANDLE.set(app);
     if HOOK_STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -664,40 +681,60 @@ mod win_shell_hook {
                         let title_cnt = parse_unread_from_title(&title).unwrap_or(0);
                         let icon_url = extract_and_cache_icon(Path::new(&exe_path));
                         let now = now_secs();
-                        let mut map = ALERTS.lock();
-                        map.entry(key.clone())
-                            .and_modify(|rec| {
-                                rec.hwnd = target.0 as isize;
-                                rec.pid = pid;
-                                rec.exe_path = exe_path.clone();
-                                if rec.icon_url.is_none() {
-                                    rec.icon_url = icon_url.clone();
-                                }
-                                if title_cnt > 0 {
-                                    rec.unread_count = title_cnt;
-                                }
-                                rec.is_flashing = true;
-                                rec.updated_at = now;
-                                rec.source = "flash".to_string();
-                            })
-                            .or_insert_with(|| AlertRecord {
-                                app_key: key.clone(),
-                                app_name: friendly_im_name(&key, &stem),
-                                exe_path,
-                                hwnd: target.0 as isize,
-                                pid,
-                                icon_url,
-                                unread_count: title_cnt,
-                                is_flashing: true,
-                                source: "flash".to_string(),
-                                updated_at: now,
-                            });
+                        let pushed_alert = {
+                            let mut map = ALERTS.lock();
+                            let entry = map
+                                .entry(key.clone())
+                                .and_modify(|rec| {
+                                    rec.hwnd = target.0 as isize;
+                                    rec.pid = pid;
+                                    rec.exe_path = exe_path.clone();
+                                    if rec.icon_url.is_none() {
+                                        rec.icon_url = icon_url.clone();
+                                    }
+                                    if title_cnt > 0 {
+                                        rec.unread_count = title_cnt;
+                                    } else {
+                                        rec.unread_count = rec.unread_count.saturating_add(1).min(999);
+                                    }
+                                    rec.is_flashing = true;
+                                    rec.updated_at = now;
+                                    rec.source = "flash".to_string();
+                                })
+                                .or_insert_with(|| AlertRecord {
+                                    app_key: key.clone(),
+                                    app_name: friendly_im_name(&key, &stem),
+                                    exe_path,
+                                    hwnd: target.0 as isize,
+                                    pid,
+                                    icon_url,
+                                    unread_count: title_cnt.max(1),
+                                    is_flashing: true,
+                                    source: "flash".to_string(),
+                                    updated_at: now,
+                                });
+                            AppUnreadAlert {
+                                app_key: entry.app_key.clone(),
+                                app_name: entry.app_name.clone(),
+                                exe_path: entry.exe_path.clone(),
+                                hwnd: entry.hwnd,
+                                pid: entry.pid,
+                                icon_url: entry.icon_url.clone(),
+                                unread_count: entry.unread_count,
+                                is_flashing: entry.is_flashing,
+                                source: entry.source.clone(),
+                                updated_at: entry.updated_at,
+                            }
+                        };
+                        // Instant <5ms real-time push to Dock, Top Menu Bar, Floating Banner & AI Pet!
+                        emit_alerts_now(Some(pushed_alert));
                     }
                 }
             } else if code == HSHELL_WINDOWACTIVATED || code == HSHELL_RUDEAPPACTIVATED_CODE {
                 if let Some((_pid, exe_path, _title)) = query_hwnd_meta(target) {
                     let key = normalize_app_key(&exe_path);
                     clear_unread_for_key_or_hwnd(Some(&key), Some(target.0 as isize));
+                    emit_alerts_now(None);
                 }
             }
             return LRESULT(0);

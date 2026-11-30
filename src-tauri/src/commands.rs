@@ -10,7 +10,39 @@ use crate::state::AppState;
 use crate::win32_desktop;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
+
+static LAST_SPOTLIGHT_SHOW_MS: AtomicU64 = AtomicU64::new(0);
+static SPOTLIGHT_CREATING: AtomicBool = AtomicBool::new(false);
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Prevents the well-known Windows focus-loss race where Spotlight immediately receives
+/// `Focused(false)` within milliseconds of being opened from an embedded `HWND_BOTTOM` desktop.
+pub fn should_ignore_spotlight_blur() -> bool {
+    let last = LAST_SPOTLIGHT_SHOW_MS.load(Ordering::Relaxed);
+    now_ms().saturating_sub(last) < 380
+}
+
+/// Guaranteed non-hanging graceful shutdown: restores Windows taskbar & desktop icons, detaches
+/// desktop Win32 subclass & Progman ownership, cleans up local IPC bridge token, requests Tauri exit,
+/// and arms a 1200ms hard watchdog so WebView2 teardown can NEVER freeze or prevent exiting!
+pub fn graceful_exit(app: AppHandle) {
+    crate::ipc_bridge::cleanup_bridge_file();
+    win32_desktop::cleanup_desktop_for_exit();
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        std::process::exit(0);
+    });
+    app.exit(0);
+}
 
 #[tauri::command]
 pub fn get_workspace_state(state: State<'_, AppState>) -> FullWorkspaceState {
@@ -166,15 +198,19 @@ pub fn save_fence_items(
 }
 
 #[tauri::command]
-pub fn scan_desktop_items(state: State<'_, AppState>) -> Vec<DesktopEntry> {
-    let entries = crate::icons::scan_desktop_entries();
+pub async fn scan_desktop_items(state: State<'_, AppState>) -> Result<Vec<DesktopEntry>, String> {
+    let entries = tokio::task::spawn_blocking(crate::icons::scan_desktop_entries)
+        .await
+        .map_err(|e| e.to_string())?;
     *state.desktop_entries.write() = entries.clone();
-    entries
+    Ok(entries)
 }
 
 #[tauri::command]
-pub fn scan_folder_portal(dir_path: String) -> Result<Vec<DesktopEntry>, String> {
-    scan_directory_entries(&dir_path)
+pub async fn scan_folder_portal(dir_path: String) -> Result<Vec<DesktopEntry>, String> {
+    tokio::task::spawn_blocking(move || scan_directory_entries(&dir_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -184,12 +220,71 @@ pub fn inspect_single_file(file_path: String) -> Result<DesktopEntry, String> {
 }
 
 #[tauri::command]
-pub fn launch_target(target: String, run_as_admin: Option<bool>) -> Result<(), String> {
-    let trimmed = target.trim();
+pub async fn launch_target(target: String, run_as_admin: Option<bool>) -> Result<(), String> {
+    let trimmed = target.trim().to_string();
     if trimmed.is_empty() {
         return Err("目标路径为空".to_string());
     }
-    win32_desktop::shell_open(trimmed, run_as_admin.unwrap_or(false))
+    let admin = run_as_admin.unwrap_or(false);
+    tokio::task::spawn_blocking(move || win32_desktop::shell_open(&trimmed, admin))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Smart Dock click handler: resolves `.lnk` shortcuts & activates an ALREADY RUNNING window across
+/// all child PIDs (including tray-minimized windows) instead of spawning duplicate instances!
+#[tauri::command]
+pub async fn activate_or_launch_dock_app(
+    app: AppHandle,
+    target: String,
+    app_name: Option<String>,
+    hwnd_hint: Option<isize>,
+    force_new: Option<bool>,
+) -> Result<(), String> {
+    let trimmed = target.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("目标路径为空".to_string());
+    }
+    let name = app_name.unwrap_or_default();
+    let hwnd = hwnd_hint.unwrap_or(0);
+    let force = force_new.unwrap_or(false);
+
+    crate::im_notify::clear_unread_for_key_or_hwnd(
+        Some(&trimmed),
+        if hwnd != 0 { Some(hwnd) } else { None },
+    );
+    if !name.is_empty() {
+        crate::im_notify::clear_unread_for_key_or_hwnd(Some(&name), None);
+    }
+    let alerts = crate::im_notify::current_unread_alerts();
+    let _ = app.emit("im-unread-updated", &alerts);
+
+    tokio::task::spawn_blocking(move || {
+        if !force {
+            let lower = trimmed.to_lowercase();
+            let is_url_or_shell = lower.starts_with("http://")
+                || lower.starts_with("https://")
+                || lower.starts_with("shell:")
+                || lower.starts_with("ms-settings:");
+            if !is_url_or_shell {
+                if hwnd != 0 {
+                    win32_desktop::toggle_window_by_hwnd(hwnd);
+                    return Ok(());
+                }
+                if win32_desktop::focus_app_by_pid_or_exe(0, &trimmed, &name) {
+                    return Ok(());
+                }
+            }
+        }
+        win32_desktop::shell_open(&trimmed, false)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn quit_deskgoat(app: AppHandle) {
+    graceful_exit(app);
 }
 
 #[tauri::command]
@@ -342,17 +437,49 @@ pub fn get_system_telemetry(state: State<'_, AppState>) -> SystemTelemetry {
     state.telemetry.read().clone()
 }
 
+/// Always safe to invoke from ANY thread (sync tray callback, global shortcut, IPC command, or
+/// loopback bridge): creates the lazy `"search"` WebviewWindow strictly off the Win32 UI thread
+/// so Tauri v2's `WebviewWindowBuilder::build()` can NEVER deadlock the main event loop!
 pub fn open_spotlight_with_query(app: AppHandle, initial_query: Option<String>) {
     let init_q = initial_query.unwrap_or_default();
-    let win = if let Some(existing) = app.get_webview_window("search") {
-        existing
-    } else {
+
+    let show_existing = |win: tauri::WebviewWindow, q: String| {
+        LAST_SPOTLIGHT_SHOW_MS.store(now_ms(), Ordering::SeqCst);
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            let raw = hwnd.0 as isize;
+            win32_desktop::position_search_window(raw, 680, 490);
+            let _ = win.show();
+            let _ = win32_desktop::force_foreground_window(raw);
+        } else {
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+        let _ = win.emit("spotlight-opened", q);
+    };
+
+    if let Some(existing) = app.get_webview_window("search") {
+        show_existing(existing, init_q);
+        return;
+    }
+
+    // Prevent concurrent double-clicks from racing to build "search" twice
+    if SPOTLIGHT_CREATING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    std::thread::spawn(move || {
         let url_str = if init_q.is_empty() {
             "index.html".to_string()
         } else {
             format!("index.html?q={}", urlencoding::encode(&init_q))
         };
-        let Ok(created) = tauri::WebviewWindowBuilder::new(
+        let built = tauri::WebviewWindowBuilder::new(
             &app,
             "search",
             tauri::WebviewUrl::App(url_str.into()),
@@ -367,33 +494,36 @@ pub fn open_spotlight_with_query(app: AppHandle, initial_query: Option<String>) 
         .resizable(false)
         .center()
         .visible(false)
-        .build()
-        else {
-            return;
-        };
+        .build();
 
-        let search_clone = created.clone();
-        created.on_window_event(move |ev| {
-            if let tauri::WindowEvent::Focused(false) = ev {
-                let _ = search_clone.hide();
-            }
-        });
-        created
-    };
+        SPOTLIGHT_CREATING.store(false, Ordering::SeqCst);
 
-    #[cfg(target_os = "windows")]
-    if let Ok(hwnd) = win.hwnd() {
-        win32_desktop::position_search_window(hwnd.0 as isize, 680, 490);
-    }
-    let _ = win.show();
-    let _ = win.set_focus();
-    let _ = win.emit("spotlight-opened", init_q);
+        if let Ok(created) = built {
+            let search_clone = created.clone();
+            created.on_window_event(move |ev| {
+                if let tauri::WindowEvent::Focused(false) = ev {
+                    if !should_ignore_spotlight_blur() {
+                        let _ = search_clone.hide();
+                    }
+                }
+            });
+            show_existing(created, init_q);
+        }
+    });
 }
 
-#[tauri::command]
-pub fn toggle_search_window(app: AppHandle) {
+pub fn toggle_search_window_sync(app: AppHandle) {
     if let Some(win) = app.get_webview_window("search") {
-        if win.is_visible().unwrap_or(false) {
+        let visible = win.is_visible().unwrap_or(false);
+        #[cfg(target_os = "windows")]
+        let is_fg = win
+            .hwnd()
+            .map(|h| win32_desktop::is_hwnd_foreground(h.0 as isize))
+            .unwrap_or(false);
+        #[cfg(not(target_os = "windows"))]
+        let is_fg = visible;
+
+        if visible && is_fg {
             let _ = win.hide();
             return;
         }
@@ -402,7 +532,12 @@ pub fn toggle_search_window(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn hide_search_window(app: AppHandle) {
+pub async fn toggle_search_window(app: AppHandle) {
+    toggle_search_window_sync(app);
+}
+
+#[tauri::command]
+pub async fn hide_search_window(app: AppHandle) {
     if let Some(win) = app.get_webview_window("search") {
         let _ = win.hide();
     }
@@ -621,26 +756,42 @@ pub fn get_system_special_icons() -> serde_json::Value {
 }
 
 #[tauri::command]
-pub fn list_system_tray_apps() -> Vec<crate::tray_bridge::SystemTrayApp> {
-    crate::tray_bridge::list_running_tray_apps()
+pub async fn list_system_tray_apps() -> Vec<crate::tray_bridge::SystemTrayApp> {
+    tokio::task::spawn_blocking(crate::tray_bridge::list_running_tray_apps)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
-pub fn activate_system_tray_app(pid: u32, exe_path: String) -> Result<(), String> {
+pub async fn activate_system_tray_app(
+    app: AppHandle,
+    pid: u32,
+    exe_path: String,
+) -> Result<(), String> {
     crate::im_notify::clear_unread_for_key_or_hwnd(Some(&exe_path), None);
-    crate::tray_bridge::activate_tray_app(pid, &exe_path)
+    let alerts = crate::im_notify::current_unread_alerts();
+    let _ = app.emit("im-unread-updated", &alerts);
+    tokio::task::spawn_blocking(move || crate::tray_bridge::activate_tray_app(pid, &exe_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn trigger_windows_system_panel(panel: String) -> Result<(), String> {
-    crate::tray_bridge::trigger_windows_system_panel(&panel)
+pub async fn trigger_windows_system_panel(panel: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || crate::tray_bridge::trigger_windows_system_panel(&panel))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn list_running_windows() -> Vec<crate::models::RunningWindowItem> {
-    let mut list = win32_desktop::list_running_windows();
-    let _ = crate::im_notify::enrich_windows_and_collect_alerts(&mut list);
-    list
+pub async fn list_running_windows() -> Vec<crate::models::RunningWindowItem> {
+    tokio::task::spawn_blocking(|| {
+        let mut list = win32_desktop::list_running_windows();
+        let _ = crate::im_notify::enrich_windows_and_collect_alerts(&mut list);
+        list
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -681,6 +832,9 @@ pub fn trigger_demo_unread_alert(
     crate::im_notify::trigger_demo_unread(&app_name, &app_key, &exe_path, hwnd, count);
     let alerts = crate::im_notify::current_unread_alerts();
     let _ = app.emit("im-unread-updated", &alerts);
+    if let Some(first) = alerts.iter().find(|a| a.app_key == crate::im_notify::normalize_app_key(&app_key)) {
+        let _ = app.emit("im-new-message", first);
+    }
     let mut wins = win32_desktop::list_running_windows();
     let _ = crate::im_notify::enrich_windows_and_collect_alerts(&mut wins);
     if let Some(dock_win) = app.get_webview_window("dock") {
@@ -926,4 +1080,18 @@ pub fn set_dock_menu_expanded(app: AppHandle, state: State<'_, AppState>, expand
             win32_desktop::set_dock_menu_expanded(hwnd.0 as isize, &pos, expanded);
         }
     }
+}
+
+#[tauri::command]
+pub fn get_bridge_info() -> serde_json::Value {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let dir = exe.parent().unwrap_or_else(|| Path::new("."));
+    let cli_path = dir.join("deskgoat-cli.exe");
+    serde_json::json!({
+        "running": crate::ipc_bridge::current_bridge_port().is_some(),
+        "port": crate::ipc_bridge::current_bridge_port(),
+        "exePath": exe.to_string_lossy().to_string(),
+        "cliPath": if cli_path.is_file() { cli_path.to_string_lossy().to_string() } else { exe.to_string_lossy().to_string() },
+        "mcpConfig": crate::cli::build_mcp_client_config_json(),
+    })
 }

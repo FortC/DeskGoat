@@ -61,6 +61,20 @@ export const api = {
   inspectSingleFile: (filePath: string) => invoke<DesktopEntry>("inspect_single_file", { filePath }),
   launchTarget: (target: string, runAsAdmin = false) =>
     invoke<void>("launch_target", { target, runAsAdmin }),
+  activateOrLaunchDockApp: (
+    target: string,
+    appName?: string,
+    hwndHint?: number | null,
+    forceNew = false
+  ) =>
+    invoke<void>("activate_or_launch_dock_app", {
+      target,
+      appName: appName ?? null,
+      hwndHint: hwndHint ?? null,
+      forceNew,
+    }),
+  quitDeskgoat: () => invoke<void>("quit_deskgoat"),
+  getBridgeInfo: () => invoke<import("../types").BridgeInfo>("get_bridge_info"),
   openSafeUrl: (url: string) => invoke<void>("open_safe_url", { url }),
   revealInExplorer: (path: string) => invoke<void>("reveal_in_explorer", { path }),
   upsertTodo: (todo: TodoItem) => invoke<void>("upsert_todo", { todo }),

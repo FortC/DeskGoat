@@ -57,6 +57,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   petX: -1,
   petY: -1,
   petScale: 1.0,
+  dockScale: 1.12,
   updateChannel: "stable",
   autoCheckUpdates: true,
   wallpaper: {

@@ -169,21 +169,44 @@ export const DesktopPetWidget: React.FC = () => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, streamDraft, petChatOpen]);
 
-  // Listen to live AI streaming chunks
+  // Listen to live AI streaming chunks, external CLI/MCP `pet-speak`, and real-time IM message alerts!
   useEffect(() => {
     if (!isTauri()) return;
-    let unsub: (() => void) | null = null;
-    api
-      .onEvent<{ requestId: string; delta: string }>("ai-pet-stream", (ev) => {
-        if (ev.requestId && ev.requestId === activeReqIdRef.current) {
-          setStreamDraft((prev) => prev + ev.delta);
-        }
-      })
-      .then((fn) => {
-        unsub = fn;
-      });
+    const unsubs: (() => void)[] = [];
+    const bind = async () => {
+      unsubs.push(
+        await api.onEvent<{ requestId: string; delta: string }>("ai-pet-stream", (ev) => {
+          if (ev.requestId && ev.requestId === activeReqIdRef.current) {
+            setStreamDraft((prev) => prev + ev.delta);
+          }
+        })
+      );
+      unsubs.push(
+        await api.onEvent<{ message: string }>("pet-speak", (ev) => {
+          if (!ev?.message) return;
+          setHopping(true);
+          setTimeout(() => setHopping(false), 550);
+          setSpeechBubble(ev.message);
+          setTimeout(() => setSpeechBubble((cur) => (cur === ev.message ? null : cur)), 5500);
+        })
+      );
+      unsubs.push(
+        await api.onEvent<{ appName: string; unreadCount: number }>("im-new-message", (al) => {
+          if (!al?.appName) return;
+          const msg =
+            al.unreadCount > 0
+              ? `${al.appName} 来了 ${al.unreadCount} 条新消息，快看看~`
+              : `${al.appName} 收到新消息啦~`;
+          setHopping(true);
+          setTimeout(() => setHopping(false), 550);
+          setSpeechBubble(msg);
+          setTimeout(() => setSpeechBubble((cur) => (cur === msg ? null : cur)), 4200);
+        })
+      );
+    };
+    bind();
     return () => {
-      if (unsub) unsub();
+      unsubs.forEach((u) => u());
     };
   }, []);
 
