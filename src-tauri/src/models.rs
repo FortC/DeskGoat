@@ -72,6 +72,9 @@ fn default_glass_saturation() -> i32 { 165 }
 fn default_widget_radius() -> i32 { 18 }
 fn default_true() -> bool { true }
 fn default_elevation() -> f32 { 1.0 }
+fn default_pet_id() -> String { "pet-goaty".to_string() }
+fn default_neg_one() -> f64 { -1.0 }
+fn default_pet_scale() -> f32 { 1.0 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -133,6 +136,21 @@ pub struct AppSettings {
     /// Auto-switch between macOS Light (day) and Space Gray Dark (night)
     #[serde(default)]
     pub auto_theme_schedule: bool,
+    /// Show interactive AI Desktop Pet companion on canvas
+    #[serde(default = "default_true")]
+    pub pet_enabled: bool,
+    /// Currently active desktop pet ID
+    #[serde(default = "default_pet_id")]
+    pub active_pet_id: String,
+    /// Saved pet X coordinate (-1 means auto bottom-right)
+    #[serde(default = "default_neg_one")]
+    pub pet_x: f64,
+    /// Saved pet Y coordinate (-1 means auto bottom-right)
+    #[serde(default = "default_neg_one")]
+    pub pet_y: f64,
+    /// Pet display scale (0.75 - 1.35)
+    #[serde(default = "default_pet_scale")]
+    pub pet_scale: f32,
     pub wallpaper: WallpaperConfig,
     pub ai: AiProviderConfig,
 }
@@ -164,6 +182,11 @@ impl Default for AppSettings {
             frosted_grain: true,
             elevation_depth: 1.0,
             auto_theme_schedule: false,
+            pet_enabled: true,
+            active_pet_id: default_pet_id(),
+            pet_x: -1.0,
+            pet_y: -1.0,
+            pet_scale: 1.0,
             wallpaper: WallpaperConfig::default(),
             ai: AiProviderConfig::default(),
         }
@@ -354,6 +377,73 @@ pub struct FullWorkspaceState {
     pub card_kv: HashMap<String, HashMap<String, serde_json::Value>>,
     #[serde(default)]
     pub layout_presets: Vec<LayoutPreset>,
+    #[serde(default)]
+    pub ai_pets: Vec<AiPet>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsAccountInfo {
+    pub username: String,
+    pub computer_name: String,
+    pub domain: String,
+    pub os_name: String,
+    pub uptime_secs: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiPet {
+    pub id: String,
+    pub name: String,
+    pub role_title: String,
+    pub personality: String,
+    pub system_prompt: String,
+    pub greeting: String,
+    pub svg_markup: String,
+    pub accent_color: String,
+    pub is_builtin: bool,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiPetGenerateRequest {
+    pub prompt: String,
+    pub provider_override: Option<AiProviderConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiPetDraft {
+    pub name: String,
+    pub role_title: String,
+    pub personality: String,
+    pub system_prompt: String,
+    pub greeting: String,
+    pub svg_markup: String,
+    pub accent_color: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetChatMessage {
+    pub id: String,
+    pub pet_id: String,
+    pub role: String,
+    pub content: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetChatRequest {
+    pub request_id: String,
+    pub pet: AiPet,
+    pub history: Vec<PetChatMessage>,
+    pub message: String,
+    pub live_context: String,
+    pub provider_override: Option<AiProviderConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -23,13 +23,21 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, ShortcutState};
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let toggle_native = MenuItem::with_id(
+        app,
+        "tray_native_toggle",
+        "🪟 切换 原生 Windows / DeskGoat 桌面 (Alt+Shift+W)",
+        true,
+        None::<&str>,
+    )?;
+    let open_pet = MenuItem::with_id(app, "tray_pet", "🐾 唤醒 AI 桌面宠物对话 (Alt+P)", true, None::<&str>)?;
     let open_search = MenuItem::with_id(app, "tray_search", "🔍 快速搜索 (Alt+Space)", true, None::<&str>)?;
     let open_ai = MenuItem::with_id(app, "tray_ai", "✨ AI 创意卡片工坊", true, None::<&str>)?;
     let organize = MenuItem::with_id(app, "tray_organize", "🗂️ 一键智能整理桌面", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
-    let toggle_mode = MenuItem::with_id(app, "tray_toggle_mode", "🪟 切换 桌面置底 / 窗口预览模式", true, None::<&str>)?;
+    let toggle_mode = MenuItem::with_id(app, "tray_toggle_mode", "🖥️ 切换 桌面置底 / 窗口预览模式", true, None::<&str>)?;
     let toggle_dock = MenuItem::with_id(app, "tray_toggle_dock", "🎯 显示 / 隐藏 Dock 栏", true, None::<&str>)?;
-    let toggle_taskbar = MenuItem::with_id(app, "tray_toggle_taskbar", "📌 自动隐藏 / 恢复 Windows 任务栏", true, None::<&str>)?;
+    let toggle_taskbar = MenuItem::with_id(app, "tray_toggle_taskbar", "📌 深度阻断 / 恢复 Windows 任务栏", true, None::<&str>)?;
     let restore_icons = MenuItem::with_id(app, "tray_restore_icons", "♻️ 还原原生桌面图标", true, None::<&str>)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let backup_now = MenuItem::with_id(app, "tray_backup", "💾 立即创建本地备份快照", true, None::<&str>)?;
@@ -39,6 +47,8 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
+            &toggle_native,
+            &open_pet,
             &open_search,
             &open_ai,
             &organize,
@@ -64,6 +74,12 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
     builder
         .on_menu_event(|app_handle, event| match event.id.as_ref() {
+            "tray_native_toggle" => {
+                commands::toggle_native_windows_mode(app_handle.clone());
+            }
+            "tray_pet" => {
+                commands::trigger_desktop_action(app_handle.clone(), "open_pet_chat".to_string());
+            }
             "tray_search" => {
                 commands::toggle_search_window(app_handle.clone());
             }
@@ -129,7 +145,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = event
             {
-                commands::toggle_search_window(tray.app_handle().clone());
+                if win32_desktop::is_native_standby() {
+                    commands::restore_deskgoat_mode(tray.app_handle().clone());
+                } else {
+                    commands::toggle_search_window(tray.app_handle().clone());
+                }
             }
         })
         .build(app)?;
@@ -187,6 +207,13 @@ pub fn run() {
                             commands::open_spotlight_with_query(
                                 app_handle.clone(),
                                 Some("cb ".to_string()),
+                            );
+                        } else if shortcut.key == Code::KeyW {
+                            commands::toggle_native_windows_mode(app_handle.clone());
+                        } else if shortcut.key == Code::KeyP {
+                            commands::trigger_desktop_action(
+                                app_handle.clone(),
+                                "open_pet_chat".to_string(),
                             );
                         } else {
                             commands::toggle_search_window(app_handle.clone());
@@ -257,6 +284,19 @@ pub fn run() {
             commands::toggle_clipboard_pin,
             commands::delete_clipboard_item,
             commands::clear_clipboard_history,
+            commands::get_standby_state,
+            commands::enter_native_windows_mode,
+            commands::restore_deskgoat_mode,
+            commands::toggle_native_windows_mode,
+            commands::get_windows_account_info,
+            commands::list_ai_pets,
+            commands::upsert_ai_pet,
+            commands::delete_ai_pet,
+            commands::list_pet_messages,
+            commands::save_pet_message,
+            commands::clear_pet_messages,
+            commands::ai_generate_pet,
+            commands::ai_pet_chat,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -321,7 +361,9 @@ pub fn run() {
                 let _ = win32_desktop::set_native_desktop_icons_visible(false);
             }
 
-            // 5. Register Global Shortcuts: Spotlight (Alt+Space), Taskbar Peek (Alt+T), Clipboard History (Alt+V)
+            // 5. Register Global Shortcuts:
+            //    Alt+Space (Spotlight), Alt+T (Taskbar Peek), Alt+V (Clipboard),
+            //    Alt+Shift+W (Native Windows <-> DeskGoat smooth toggle), Alt+P (AI Desktop Pet Chat)
             let shortcut = if settings.search_shortcut.trim().is_empty() {
                 "Alt+Space"
             } else {
@@ -330,6 +372,8 @@ pub fn run() {
             let _ = app.global_shortcut().register(shortcut);
             let _ = app.global_shortcut().register("Alt+T");
             let _ = app.global_shortcut().register("Alt+V");
+            let _ = app.global_shortcut().register("Alt+Shift+W");
+            let _ = app.global_shortcut().register("Alt+P");
 
             // 6. Setup System Tray
             let _ = setup_tray(app);

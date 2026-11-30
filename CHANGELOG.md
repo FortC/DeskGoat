@@ -5,6 +5,14 @@ All notable changes to **DeskGoat** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/).
 
+## [1.1.0] - 2026-11-30
+
+### Added
+- **一键退回原生 Windows 模式 & 双向丝滑切换（`Alt + Shift + W`）**：支持从顶部菜单栏、控制中心、Dock 栏、Spotlight 或系统托盘一键退回原生 Windows 桌面——触发 GPU 缩放淡出动画后完全释放任务栏阻断、还原原生桌面图标并退守系统托盘（0% 空闲 CPU 休眠）；单击系统托盘图标或按 `Alt + Shift + W` 即可丝滑动画切回 DeskGoat 桌面。
+- **Windows 账号与电源管理 + 系统高频工具覆盖**：顶部左侧仿 macOS 系统菜单新增当前 Windows 账户与主机信息卡片，完整集成**锁屏、熄屏省电、系统睡眠、注销账号、重新启动、关机**（高危项均配备防误触确认弹窗且自动还原任务栏）以及 Windows 设置、控制面板、终端、屏幕截图、任务管理器、设备管理器等原生入口。
+- **全方位「固定到 Dock」升级**：新增独立「固定应用与管理 Dock 栏」弹窗（支持搜索固定全部桌面/开始菜单及运行中软件、添加本地文件/文件夹/网址、排序与管理）；支持直接从 Windows 资源管理器把任意文件/文件夹拖放到 Dock 栏立即固定；右键已固定图标新增左移/右移/资源管理器定位。
+- **AI 桌面宠物 & AI 智能对话入口（零额外 WebView2 进程）**：内置 4 款 Retina 纯矢量多态微动画桌宠（小山羊 Goaty / 星云猫 Mochi / 极客机器人 Byte / 元气柴犬 Kibo），支持自由拖拽、缩放、抚摸互动与全屏自动 0% GPU 休眠；支持接入任意大模型**一句话 AI 创造专属矢量桌宠与人设**（内置严格 SVG 安全清洗）；点击桌宠或按 `Alt + P` 展开毛玻璃流式多轮 AI 对话窗（SQLite 持久化），支持结合电脑实时硬件上下文问答并联动执行桌面操作（新建待办、切主题、调音量、整理桌面、打开系统工具等，未配置 API Key 时亦内置本地智能指令引擎）。
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

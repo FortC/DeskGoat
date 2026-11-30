@@ -1,9 +1,11 @@
 import { create } from "zustand";
 import { api, isTauri } from "../lib/tauri";
 import { FLAGSHIP_AI_CARDS } from "../lib/cardPresets";
+import { BUILTIN_AI_PETS } from "../lib/petPresets";
 import { formatDateKey } from "../lib/lunar";
 import type {
   AiCard,
+  AiPet,
   AppSettings,
   CalendarEvent,
   DesktopEntry,
@@ -50,6 +52,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   frostedGrain: true,
   elevationDepth: 1.0,
   autoThemeSchedule: false,
+  petEnabled: true,
+  activePetId: "pet-goaty",
+  petX: -1,
+  petY: -1,
+  petScale: 1.0,
   wallpaper: {
     mode: "preset",
     presetId: "macos-yosemite",
@@ -76,7 +83,11 @@ export type ActiveModal =
   | "ai_studio"
   | "wallpaper"
   | "settings"
-  | "create_box";
+  | "create_box"
+  | "dock_manager"
+  | "pet_studio";
+
+export type SettingsInitialTab = "optics" | "layouts" | "desktop" | "ai" | "backup" | "about";
 
 interface DeskStore {
   initialized: boolean;
@@ -88,13 +99,16 @@ interface DeskStore {
   calendarEvents: CalendarEvent[];
   dockItems: DockItem[];
   aiCards: AiCard[];
+  aiPets: AiPet[];
   cardKv: Record<string, Record<string, any>>;
   layoutPresets: LayoutPreset[];
   telemetry: SystemTelemetry;
   mediaPaused: boolean;
   pauseReason: string | null;
   activeModal: ActiveModal;
+  settingsInitialTab: SettingsInitialTab;
   editingCardId: string | null;
+  petChatOpen: boolean;
   toast: string | null;
 
   hydrate: () => Promise<void>;
@@ -132,6 +146,11 @@ interface DeskStore {
   placeAiCardOnDesktop: (card: AiCard) => Promise<void>;
   setCardKv: (cardId: string, key: string, value: any) => Promise<void>;
 
+  saveAiPet: (pet: AiPet, activate?: boolean) => Promise<void>;
+  deleteAiPet: (id: string) => Promise<void>;
+  setActivePet: (id: string) => Promise<void>;
+  setPetChatOpen: (open: boolean) => void;
+
   saveLayoutPreset: (name: string, description?: string) => Promise<void>;
   applyLayoutPreset: (id: string) => Promise<void>;
   deleteLayoutPreset: (id: string) => Promise<void>;
@@ -139,7 +158,7 @@ interface DeskStore {
 
   setTelemetry: (t: SystemTelemetry) => void;
   setMediaPaused: (paused: boolean, reason: string | null) => void;
-  openModal: (modal: ActiveModal, editingCardId?: string | null) => void;
+  openModal: (modal: ActiveModal, editingCardId?: string | null, settingsTab?: SettingsInitialTab) => void;
   showToast: (msg: string) => void;
   applyFullState: (full: FullWorkspaceState) => void;
 }
@@ -161,6 +180,7 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
   calendarEvents: [],
   dockItems: [],
   aiCards: FLAGSHIP_AI_CARDS,
+  aiPets: BUILTIN_AI_PETS,
   cardKv: {},
   layoutPresets: [],
   telemetry: {
@@ -181,7 +201,9 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
   mediaPaused: false,
   pauseReason: null,
   activeModal: null,
+  settingsInitialTab: "optics",
   editingCardId: null,
+  petChatOpen: false,
   toast: null,
 
   showToast: (msg: string) => {
@@ -190,9 +212,41 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
     toastTimer = setTimeout(() => set({ toast: null }), 2800);
   },
 
-  openModal: (modal, editingCardId = null) => set({ activeModal: modal, editingCardId }),
+  openModal: (modal, editingCardId = null, settingsTab = "optics") =>
+    set({ activeModal: modal, editingCardId, settingsInitialTab: settingsTab }),
 
-  applyFullState: (full) =>
+  setPetChatOpen: (open) => set({ petChatOpen: open }),
+
+  saveAiPet: async (pet, activate = true) => {
+    const existing = get().aiPets.filter((p) => p.id !== pet.id);
+    const next = [...existing, pet];
+    set({ aiPets: next });
+    if (isTauri()) await api.upsertAiPet(pet);
+    if (activate) {
+      await get().updateSettings({ activePetId: pet.id, petEnabled: true });
+    }
+  },
+
+  deleteAiPet: async (id) => {
+    const target = get().aiPets.find((p) => p.id === id);
+    if (!target || target.isBuiltin) return;
+    const next = get().aiPets.filter((p) => p.id !== id);
+    set({ aiPets: next });
+    if (isTauri()) await api.deleteAiPet(id);
+    if (get().settings.activePetId === id) {
+      await get().updateSettings({ activePetId: BUILTIN_AI_PETS[0].id });
+    }
+    get().showToast(`已删除自定义桌宠「${target.name}」`);
+  },
+
+  setActivePet: async (id) => {
+    await get().updateSettings({ activePetId: id, petEnabled: true });
+  },
+
+  applyFullState: (full) => {
+    const customPets = (full.aiPets ?? []).filter(
+      (p) => !BUILTIN_AI_PETS.some((b) => b.id === p.id)
+    );
     set({
       settings: { ...DEFAULT_SETTINGS, ...full.settings },
       widgets: full.widgets,
@@ -201,9 +255,11 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
       calendarEvents: full.calendarEvents,
       dockItems: full.dockItems,
       aiCards: full.aiCards.length > 0 ? full.aiCards : FLAGSHIP_AI_CARDS,
+      aiPets: [...BUILTIN_AI_PETS, ...customPets],
       cardKv: full.cardKv ?? {},
       layoutPresets: full.layoutPresets ?? [],
-    }),
+    });
+  },
 
   hydrate: async () => {
     if (!isTauri()) {
@@ -575,6 +631,9 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
       }
     }
 
+    const customPets = (full.aiPets ?? []).filter(
+      (p) => !BUILTIN_AI_PETS.some((b) => b.id === p.id)
+    );
     set({
       initialized: true,
       settings: { ...DEFAULT_SETTINGS, ...full.settings },
@@ -585,6 +644,7 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
       calendarEvents: full.calendarEvents,
       dockItems,
       aiCards,
+      aiPets: [...BUILTIN_AI_PETS, ...customPets],
       cardKv: full.cardKv ?? {},
       layoutPresets: full.layoutPresets ?? [],
       telemetry,

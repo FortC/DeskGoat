@@ -6,6 +6,9 @@ import type {
   AiCard,
   AiGeneratedDraft,
   AiGenerateRequest,
+  AiPet,
+  AiPetDraft,
+  AiPetGenerateRequest,
   AppSettings,
   AudioState,
   BackupSnapshotInfo,
@@ -16,6 +19,8 @@ import type {
   FenceItemLink,
   FullWorkspaceState,
   LayoutPreset,
+  PetChatMessage,
+  PetChatRequest,
   RunningWindowItem,
   SearchResultItem,
   SystemSpecialIcons,
@@ -23,6 +28,7 @@ import type {
   SystemTrayApp,
   TodoItem,
   WidgetRecord,
+  WindowsAccountInfo,
 } from "../types";
 
 export const isTauri = (): boolean =>
@@ -111,6 +117,20 @@ export const api = {
   toggleClipboardPin: (id: string) => invoke<boolean>("toggle_clipboard_pin", { id }),
   deleteClipboardItem: (id: string) => invoke<void>("delete_clipboard_item", { id }),
   clearClipboardHistory: () => invoke<void>("clear_clipboard_history"),
+  getStandbyState: () => invoke<boolean>("get_standby_state"),
+  enterNativeWindowsMode: () => invoke<void>("enter_native_windows_mode"),
+  restoreDeskgoatMode: () => invoke<void>("restore_deskgoat_mode"),
+  toggleNativeWindowsMode: () => invoke<void>("toggle_native_windows_mode"),
+  getWindowsAccountInfo: () => invoke<WindowsAccountInfo>("get_windows_account_info"),
+  listAiPets: () => invoke<AiPet[]>("list_ai_pets"),
+  upsertAiPet: (pet: AiPet) => invoke<void>("upsert_ai_pet", { pet }),
+  deleteAiPet: (id: string) => invoke<void>("delete_ai_pet", { id }),
+  listPetMessages: (petId: string) => invoke<PetChatMessage[]>("list_pet_messages", { petId }),
+  savePetMessage: (message: PetChatMessage) => invoke<void>("save_pet_message", { message }),
+  clearPetMessages: (petId: string) => invoke<void>("clear_pet_messages", { petId }),
+  aiGeneratePet: (request: AiPetGenerateRequest) =>
+    invoke<AiPetDraft>("ai_generate_pet", { request }),
+  aiPetChat: (request: PetChatRequest) => invoke<string>("ai_pet_chat", { request }),
 
   pickFile: async (options: {
     title?: string;

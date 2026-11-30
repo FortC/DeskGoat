@@ -44,6 +44,11 @@ export interface AppSettings {
   frostedGrain: boolean;
   elevationDepth: number;
   autoThemeSchedule?: boolean;
+  petEnabled?: boolean;
+  activePetId?: string;
+  petX?: number;
+  petY?: number;
+  petScale?: number;
   wallpaper: WallpaperConfig;
   ai: AiProviderConfig;
 }
@@ -217,6 +222,7 @@ export interface FullWorkspaceState {
   aiCards: AiCard[];
   cardKv: Record<string, Record<string, any>>;
   layoutPresets?: LayoutPreset[];
+  aiPets?: AiPet[];
 }
 
 export interface BackupSnapshotInfo {
@@ -265,4 +271,57 @@ export interface AudioState {
   volume: number;
   muted: boolean;
   available: boolean;
+}
+
+export interface WindowsAccountInfo {
+  username: string;
+  computerName: string;
+  domain: string;
+  osName: string;
+  uptimeSecs: number;
+}
+
+export interface AiPet {
+  id: string;
+  name: string;
+  roleTitle: string;
+  personality: string;
+  systemPrompt: string;
+  greeting: string;
+  svgMarkup: string;
+  accentColor: string;
+  isBuiltin: boolean;
+  createdAt: number;
+}
+
+export interface AiPetGenerateRequest {
+  prompt: string;
+  providerOverride?: AiProviderConfig | null;
+}
+
+export interface AiPetDraft {
+  name: string;
+  roleTitle: string;
+  personality: string;
+  systemPrompt: string;
+  greeting: string;
+  svgMarkup: string;
+  accentColor: string;
+}
+
+export interface PetChatMessage {
+  id: string;
+  petId: string;
+  role: "user" | "assistant" | string;
+  content: string;
+  createdAt: number;
+}
+
+export interface PetChatRequest {
+  requestId: string;
+  pet: AiPet;
+  history: PetChatMessage[];
+  message: string;
+  liveContext: string;
+  providerOverride?: AiProviderConfig | null;
 }

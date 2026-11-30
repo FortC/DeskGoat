@@ -5,6 +5,9 @@ import {
   Battery,
   BatteryCharging,
   Bell,
+  Bot,
+  Camera,
+  ChevronDown,
   ChevronUp,
   ClipboardList,
   Copy,
@@ -12,28 +15,36 @@ import {
   Film,
   FolderKanban,
   HardDrive,
+  Info,
   Layers,
   LayoutGrid,
   Leaf,
   Lock,
+  LogOut,
   Monitor,
   MonitorOff,
   Pin,
   Play,
   Plus,
+  Power,
   RefreshCw,
+  RotateCw,
   Search,
   Settings,
   SkipBack,
   SkipForward,
+  Sliders,
   SlidersHorizontal,
   Sparkles,
   Sun,
   Moon,
+  Terminal,
   Trash2,
   Unlock,
+  User,
   Volume2,
   VolumeX,
+  Wand2,
   X,
 } from "lucide-react";
 import { useDeskStore } from "../../store/useDeskStore";
@@ -42,10 +53,13 @@ import { FenceWidget } from "./FenceWidget";
 import { TodoWidget } from "./TodoWidget";
 import { CalendarWidget } from "./CalendarWidget";
 import { AiCardWidget } from "./AiCardWidget";
+import { DesktopPetWidget } from "./DesktopPetWidget";
 import { AiCardStudioModal } from "../modals/AiCardStudioModal";
 import { WallpaperModal } from "../modals/WallpaperModal";
 import { CreateBoxModal } from "../modals/CreateBoxModal";
 import { SettingsBackupModal } from "../modals/SettingsBackupModal";
+import { DockManagerModal } from "../modals/DockManagerModal";
+import { PetStudioModal } from "../modals/PetStudioModal";
 import { api, isTauri } from "../../lib/tauri";
 import type {
   AppSettings,
@@ -54,6 +68,7 @@ import type {
   FullWorkspaceState,
   SystemTelemetry,
   SystemTrayApp,
+  WindowsAccountInfo,
 } from "../../types";
 
 export const DesktopApp: React.FC = () => {
@@ -71,6 +86,7 @@ export const DesktopApp: React.FC = () => {
   const addFenceItem = useDeskStore((s) => s.addFenceItem);
   const updateSettings = useDeskStore((s) => s.updateSettings);
   const openModal = useDeskStore((s) => s.openModal);
+  const setPetChatOpen = useDeskStore((s) => s.setPetChatOpen);
   const setTelemetry = useDeskStore((s) => s.setTelemetry);
   const setMediaPaused = useDeskStore((s) => s.setMediaPaused);
   const showToast = useDeskStore((s) => s.showToast);
@@ -82,6 +98,7 @@ export const DesktopApp: React.FC = () => {
 
   const [clockText, setClockText] = useState("");
   const [blankMenu, setBlankMenu] = useState<{ x: number; y: number } | null>(null);
+  const [systemMenuOpen, setSystemMenuOpen] = useState(false);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const [trayMenuOpen, setTrayMenuOpen] = useState(false);
   const [clipMenuOpen, setClipMenuOpen] = useState(false);
@@ -95,11 +112,25 @@ export const DesktopApp: React.FC = () => {
     muted: false,
     available: false,
   });
+  const [accountInfo, setAccountInfo] = useState<WindowsAccountInfo>({
+    username: "Windows 用户",
+    computerName: "Local PC",
+    domain: "",
+    osName: "Windows 11",
+    uptimeSecs: 0,
+  });
+  const [modeTransition, setModeTransition] = useState<"idle" | "leaving" | "prepare_enter">(
+    "idle"
+  );
+  const [powerConfirm, setPowerConfirm] = useState<
+    null | "sleep_pc" | "signout" | "restart" | "shutdown"
+  >(null);
   const [fileDropHint, setFileDropHint] = useState<string | null>(null);
   const [quickLayoutName, setQuickLayoutName] = useState("");
 
   const closeAllPopovers = () => {
     setBlankMenu(null);
+    setSystemMenuOpen(false);
     setLayoutMenuOpen(false);
     setTrayMenuOpen(false);
     setClipMenuOpen(false);
@@ -159,6 +190,9 @@ export const DesktopApp: React.FC = () => {
     refreshTrayApps();
     refreshClipboard();
     refreshAudio();
+    if (isTauri()) {
+      api.getWindowsAccountInfo().then(setAccountInfo).catch(() => {});
+    }
     const tid = setInterval(() => {
       if (!document.hidden && !useDeskStore.getState().mediaPaused) {
         refreshTrayApps();
@@ -324,12 +358,32 @@ export const DesktopApp: React.FC = () => {
         await api.onEvent<void>("clipboard-updated", () => refreshClipboard())
       );
       unsubs.push(
+        await api.onEvent<{ phase: string }>("desktop-transition", (ev) => {
+          if (ev.phase === "leaving") setModeTransition("leaving");
+          else if (ev.phase === "prepare_enter") setModeTransition("prepare_enter");
+          else if (ev.phase === "entering") setModeTransition("idle");
+        })
+      );
+      unsubs.push(
         await api.onEvent<string>("desktop-action", (act) => {
           if (act === "open_ai_studio") openModal("ai_studio");
           else if (act === "open_wallpaper") openModal("wallpaper");
           else if (act === "open_settings") openModal("settings");
           else if (act === "create_box") openModal("create_box");
-          else if (act === "auto_organize") autoOrganizeDesktop();
+          else if (act === "open_dock_manager") openModal("dock_manager");
+          else if (act === "open_pet_studio") openModal("pet_studio");
+          else if (act === "open_pet_chat") {
+            updateSettings({ petEnabled: true });
+            setPetChatOpen(true);
+          } else if (act === "auto_organize") autoOrganizeDesktop();
+          else if (act.startsWith("confirm_power:")) {
+            const p = act.replace("confirm_power:", "") as
+              | "sleep_pc"
+              | "signout"
+              | "restart"
+              | "shutdown";
+            setPowerConfirm(p);
+          }
         })
       );
     };
@@ -345,6 +399,8 @@ export const DesktopApp: React.FC = () => {
     applyFullState,
     showToast,
     openModal,
+    setPetChatOpen,
+    updateSettings,
     autoOrganizeDesktop,
   ]);
 
@@ -373,7 +429,13 @@ export const DesktopApp: React.FC = () => {
           setBlankMenu({ x: e.clientX, y: e.clientY });
         }
       }}
-      className={`relative w-screen h-screen overflow-hidden ${themeClass}`}
+      className={`relative w-screen h-screen overflow-hidden dg-mode-transition ${themeClass} ${
+        modeTransition === "leaving"
+          ? "dg-mode-leaving"
+          : modeTransition === "prepare_enter"
+          ? "dg-mode-prepare"
+          : ""
+      }`}
     >
       {/* Layer 0: Authentic macOS Scenic Photographic / Video Wallpaper */}
       <WallpaperLayer />
@@ -386,9 +448,188 @@ export const DesktopApp: React.FC = () => {
         >
           {/* Left macOS Menu Items */}
           <div className="flex items-center gap-1">
-            <div className="flex items-center gap-1.5 pr-2 font-bold tracking-[-0.02em]">
-              <span className="w-2.5 h-2.5 rounded-full bg-[var(--dg-accent)]" />
-              DeskGoat
+            {/* macOS Apple-style System, Account & Power Menu */}
+            <div className="relative" onClick={(e) => e.stopPropagation()}>
+              <button
+                data-testid="system-menu-trigger"
+                title="系统账户、电源管理与一键退回原生 Windows 模式"
+                onClick={() => {
+                  const next = !systemMenuOpen;
+                  closeAllPopovers();
+                  setSystemMenuOpen(next);
+                  if (next && isTauri()) {
+                    api.getWindowsAccountInfo().then(setAccountInfo).catch(() => {});
+                  }
+                }}
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-md font-bold tracking-[-0.02em] transition-colors cursor-pointer ${
+                  systemMenuOpen
+                    ? "bg-[var(--dg-accent)] text-white"
+                    : "hover:bg-[var(--dg-hover)]"
+                }`}
+              >
+                <span
+                  className={`w-2.5 h-2.5 rounded-full ${
+                    systemMenuOpen ? "bg-white" : "bg-[var(--dg-accent)]"
+                  }`}
+                />
+                DeskGoat
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+
+              {systemMenuOpen && (
+                <div className="absolute top-8 left-0 w-[308px] rounded-[16px] dg-glass-strong backdrop-blur-2xl p-2.5 shadow-2xl flex flex-col gap-2 z-[1300] text-[var(--dg-fg)]">
+                  {/* Account Header Card */}
+                  <div className="px-2.5 py-2 rounded-[12px] bg-[var(--dg-subtle)] border border-[var(--dg-divider)] flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#007AFF] to-[#5856D6] flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-xs">
+                      {accountInfo.username.slice(0, 1).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-bold truncate flex items-center gap-1.5">
+                        {accountInfo.username}
+                        <span className="text-[9.5px] font-medium px-1.5 py-0.2 rounded bg-[var(--dg-input-bg)] text-[var(--dg-fg-muted)]">
+                          {accountInfo.computerName}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[var(--dg-fg-muted)] truncate">
+                        {accountInfo.osName}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Primary: One-click smooth switch to Native Windows Mode */}
+                  <button
+                    data-testid="enter-native-windows-btn"
+                    onClick={() => {
+                      setSystemMenuOpen(false);
+                      if (isTauri()) api.enterNativeWindowsMode();
+                    }}
+                    className="w-full px-3 py-2 rounded-[11px] bg-[var(--dg-accent)] hover:opacity-92 text-white font-semibold text-xs flex items-center justify-between gap-2 whitespace-nowrap shadow-sm cursor-pointer transition-opacity"
+                  >
+                    <span className="flex items-center gap-1.5 whitespace-nowrap">
+                      <LogOut className="w-3.5 h-3.5 shrink-0" /> 退回原生 Windows 模式
+                    </span>
+                    <kbd className="text-[9.5px] px-1.5 py-0.5 rounded bg-white/20 font-mono shrink-0">
+                      Alt+Shift+W
+                    </kbd>
+                  </button>
+
+                  {/* DeskGoat Core Entries */}
+                  <div className="flex flex-col gap-0.5 border-t border-[var(--dg-divider)] pt-1.5">
+                    <button
+                      onClick={() => {
+                        setSystemMenuOpen(false);
+                        openModal("settings", null, "about");
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white flex items-center gap-2 text-left text-xs cursor-pointer"
+                    >
+                      <Info className="w-3.5 h-3.5" /> 关于 DeskGoat 与联系作者
+                    </button>
+                    <button
+                      onClick={() => {
+                        setSystemMenuOpen(false);
+                        openModal("pet_studio");
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white flex items-center gap-2 text-left text-xs cursor-pointer"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" /> AI 桌面宠物工坊
+                    </button>
+                    <button
+                      onClick={() => {
+                        setSystemMenuOpen(false);
+                        openModal("dock_manager");
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white flex items-center gap-2 text-left text-xs cursor-pointer"
+                    >
+                      <Pin className="w-3.5 h-3.5" /> 固定应用与管理 Dock 栏
+                    </button>
+                  </div>
+
+                  {/* Windows Native Tools 2x3 Grid */}
+                  <div className="border-t border-[var(--dg-divider)] pt-2">
+                    <div className="text-[10px] text-[var(--dg-fg-muted)] px-1 mb-1.5">
+                      Windows 原生系统工具
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          ["settings", "系统设置", <Sliders className="w-3.5 h-3.5" />],
+                          ["control", "控制面板", <LayoutGrid className="w-3.5 h-3.5" />],
+                          ["terminal", "终端", <Terminal className="w-3.5 h-3.5" />],
+                          ["screenshot", "屏幕截图", <Camera className="w-3.5 h-3.5" />],
+                          ["taskmgr", "任务管理器", <Activity className="w-3.5 h-3.5" />],
+                          ["devmgmt", "设备管理", <HardDrive className="w-3.5 h-3.5" />],
+                        ] as const
+                      ).map(([act, label, icon]) => (
+                        <button
+                          key={act}
+                          onClick={() => {
+                            setSystemMenuOpen(false);
+                            api.runPowerAction(act).catch((e) => showToast(String(e)));
+                          }}
+                          className="flex flex-col items-center gap-1 py-1.5 px-1 rounded-lg bg-[var(--dg-subtle)] hover:bg-[var(--dg-accent)] hover:text-white text-[10px] font-medium transition-colors cursor-pointer"
+                        >
+                          {icon}
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Account & Power Management */}
+                  <div className="border-t border-[var(--dg-divider)] pt-1.5 flex flex-col gap-0.5">
+                    <div className="text-[10px] text-[var(--dg-fg-muted)] px-1 mb-0.5">
+                      账号与电源管理
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button
+                        onClick={() => {
+                          setSystemMenuOpen(false);
+                          api.runPowerAction("lock");
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--dg-subtle)] hover:bg-[var(--dg-accent)] hover:text-white flex items-center gap-1.5 text-[11px] font-medium cursor-pointer"
+                      >
+                        <Lock className="w-3.5 h-3.5" /> 锁定屏幕
+                      </button>
+                      <button
+                        onClick={() => {
+                          setSystemMenuOpen(false);
+                          setPowerConfirm("sleep_pc");
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--dg-subtle)] hover:bg-[var(--dg-accent)] hover:text-white flex items-center gap-1.5 text-[11px] font-medium cursor-pointer"
+                      >
+                        <Moon className="w-3.5 h-3.5" /> 系统睡眠
+                      </button>
+                      <button
+                        onClick={() => {
+                          setSystemMenuOpen(false);
+                          setPowerConfirm("signout");
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--dg-subtle)] hover:bg-amber-500 hover:text-white flex items-center gap-1.5 text-[11px] font-medium cursor-pointer"
+                      >
+                        <User className="w-3.5 h-3.5" /> 注销账号
+                      </button>
+                      <button
+                        onClick={() => {
+                          setSystemMenuOpen(false);
+                          setPowerConfirm("restart");
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--dg-subtle)] hover:bg-amber-500 hover:text-white flex items-center gap-1.5 text-[11px] font-medium cursor-pointer"
+                      >
+                        <RotateCw className="w-3.5 h-3.5" /> 重新启动
+                      </button>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setSystemMenuOpen(false);
+                        setPowerConfirm("shutdown");
+                      }}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-rose-500/12 hover:bg-rose-500 text-rose-500 hover:text-white flex items-center justify-center gap-1.5 text-[11.5px] font-semibold transition-colors cursor-pointer"
+                    >
+                      <Power className="w-3.5 h-3.5" /> 关机...
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <button
@@ -514,12 +755,24 @@ export const DesktopApp: React.FC = () => {
               className="flex items-center gap-1 px-2.5 py-1 rounded-md hover:bg-[var(--dg-hover)] font-medium transition-colors cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-[var(--dg-accent)]" />
-              AI 卡片工坊
+              AI 卡片
+            </button>
+
+            <button
+              data-testid="menubar-pet-btn"
+              onClick={() => {
+                updateSettings({ petEnabled: true });
+                setPetChatOpen(true);
+              }}
+              className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-md hover:bg-[var(--dg-hover)] font-medium transition-colors cursor-pointer"
+            >
+              <Bot className="w-3.5 h-3.5 text-[#AF52DE]" />
+              AI 桌宠
             </button>
 
             <button
               onClick={() => openModal("wallpaper")}
-              className="hidden lg:flex items-center gap-1 px-2.5 py-1 rounded-md hover:bg-[var(--dg-hover)] font-medium transition-colors cursor-pointer"
+              className="hidden xl:flex items-center gap-1 px-2.5 py-1 rounded-md hover:bg-[var(--dg-hover)] font-medium transition-colors cursor-pointer"
             >
               <Film className="w-3.5 h-3.5 text-[var(--dg-fg-sec)]" />
               壁纸中心
@@ -1043,7 +1296,7 @@ export const DesktopApp: React.FC = () => {
                       onClick={() => updateSettings({ layoutLocked: !settings.layoutLocked })}
                       className={`flex flex-col items-center gap-1 py-2.5 px-1 rounded-[12px] transition-colors cursor-pointer ${
                         settings.layoutLocked
-                          ? "bg-amber-500/20 text-amber-600 dark:text-amber-300"
+                          ? "bg-[#FF9500] text-white"
                           : "bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)]"
                       }`}
                     >
@@ -1069,6 +1322,28 @@ export const DesktopApp: React.FC = () => {
                       <span className="text-[10.5px] font-semibold">
                         {settings.desktopMode === "desktop" ? "桌面置底" : "窗口预览"}
                       </span>
+                    </button>
+                  </div>
+
+                  {/* One-click Native Windows Mode + Account/Power Quick Row */}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={() => {
+                        setCcMenuOpen(false);
+                        if (isTauri()) api.enterNativeWindowsMode();
+                      }}
+                      className="py-2 px-2.5 rounded-[11px] bg-[var(--dg-accent)] hover:opacity-92 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" /> 退回原生 Windows
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCcMenuOpen(false);
+                        setPowerConfirm("shutdown");
+                      }}
+                      className="py-2 px-2.5 rounded-[11px] bg-rose-500/14 hover:bg-rose-500 text-rose-500 hover:text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Power className="w-3.5 h-3.5" /> 电源 / 关机
                     </button>
                   </div>
 
@@ -1213,6 +1488,34 @@ export const DesktopApp: React.FC = () => {
           >
             <Film className="w-3.5 h-3.5" /> 更换图片 / 视频壁纸
           </button>
+          <button
+            onClick={() => {
+              updateSettings({ petEnabled: true });
+              setPetChatOpen(true);
+              setBlankMenu(null);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
+          >
+            <Bot className="w-3.5 h-3.5" /> 唤醒 AI 桌面宠物对话
+          </button>
+          <button
+            onClick={() => {
+              openModal("dock_manager");
+              setBlankMenu(null);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
+          >
+            <Pin className="w-3.5 h-3.5" /> 固定应用与管理 Dock 栏
+          </button>
+          <button
+            onClick={() => {
+              setBlankMenu(null);
+              if (isTauri()) api.enterNativeWindowsMode();
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" /> 一键退回原生 Windows 模式
+          </button>
           <div className="my-1 border-t border-[var(--dg-divider)]" />
           <button
             onClick={() => {
@@ -1236,11 +1539,95 @@ export const DesktopApp: React.FC = () => {
         </div>
       )}
 
+      {/* Zero-Extra-Process AI Desktop Pet Companion */}
+      {initialized && <DesktopPetWidget />}
+
       {/* Modals */}
       {activeModal === "ai_studio" && <AiCardStudioModal />}
       {activeModal === "wallpaper" && <WallpaperModal />}
       {activeModal === "create_box" && <CreateBoxModal />}
       {activeModal === "settings" && <SettingsBackupModal />}
+      {activeModal === "dock_manager" && <DockManagerModal />}
+      {activeModal === "pet_studio" && <PetStudioModal />}
+
+      {/* Safe macOS Power & Account Action Confirmation Dialog */}
+      {powerConfirm && (
+        <div
+          onClick={() => setPowerConfirm(null)}
+          className="fixed inset-0 z-[2400] flex items-center justify-center bg-black/30 backdrop-blur-sm p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[360px] rounded-[20px] dg-glass-strong backdrop-blur-2xl p-5 shadow-2xl text-[var(--dg-fg)] flex flex-col gap-3.5"
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-11 h-11 rounded-[14px] flex items-center justify-center text-white shrink-0 ${
+                  powerConfirm === "shutdown"
+                    ? "bg-rose-500"
+                    : powerConfirm === "restart" || powerConfirm === "signout"
+                    ? "bg-amber-500"
+                    : "bg-[#007AFF]"
+                }`}
+              >
+                {powerConfirm === "shutdown" ? (
+                  <Power className="w-5 h-5" />
+                ) : powerConfirm === "restart" ? (
+                  <RotateCw className="w-5 h-5" />
+                ) : powerConfirm === "signout" ? (
+                  <User className="w-5 h-5" />
+                ) : (
+                  <Moon className="w-5 h-5" />
+                )}
+              </div>
+              <div>
+                <h3 className="text-[15px] font-bold">
+                  {powerConfirm === "shutdown"
+                    ? "确定要关闭电脑吗？"
+                    : powerConfirm === "restart"
+                    ? "确定要重新启动电脑吗？"
+                    : powerConfirm === "signout"
+                    ? `确定要注销「${accountInfo.username}」吗？`
+                    : "确定要让电脑进入睡眠吗？"}
+                </h3>
+                <p className="text-[11.5px] text-[var(--dg-fg-muted)] mt-0.5 leading-snug">
+                  DeskGoat 会先自动还原 Windows 原生任务栏与桌面图标，并安全保存所有数据。
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                onClick={() => setPowerConfirm(null)}
+                className="px-4 py-1.5 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] text-xs font-semibold cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                onClick={() => {
+                  const act = powerConfirm;
+                  setPowerConfirm(null);
+                  if (isTauri()) api.runPowerAction(act).catch((e) => showToast(String(e)));
+                }}
+                className={`px-4 py-1.5 rounded-xl text-white text-xs font-semibold cursor-pointer ${
+                  powerConfirm === "shutdown"
+                    ? "bg-rose-500 hover:opacity-90"
+                    : powerConfirm === "restart" || powerConfirm === "signout"
+                    ? "bg-amber-500 hover:opacity-90"
+                    : "bg-[var(--dg-accent)] hover:opacity-90"
+                }`}
+              >
+                {powerConfirm === "shutdown"
+                  ? "立即关机"
+                  : powerConfirm === "restart"
+                  ? "立即重启"
+                  : powerConfirm === "signout"
+                  ? "立即注销"
+                  : "进入睡眠"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Native Explorer Drag-and-Drop Overlay Hint */}
       {fileDropHint && (

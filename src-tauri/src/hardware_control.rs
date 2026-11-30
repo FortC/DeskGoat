@@ -4,7 +4,25 @@
 //! real system volume & mute control, `SendInput` for media keys, and `LockWorkStation` / `SC_MONITORPOWER`
 //! for macOS-style Control Center session actions.
 
-use crate::models::AudioState;
+use crate::models::{AudioState, WindowsAccountInfo};
+
+pub fn get_windows_account_info() -> WindowsAccountInfo {
+    let username = std::env::var("USERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .unwrap_or_else(|_| "Windows 用户".to_string());
+    let computer_name = std::env::var("COMPUTERNAME")
+        .unwrap_or_else(|_| "Local PC".to_string());
+    let domain = std::env::var("USERDOMAIN").unwrap_or_default();
+    let os_name = sysinfo::System::long_os_version()
+        .unwrap_or_else(|| "Windows 11".to_string());
+    WindowsAccountInfo {
+        username,
+        computer_name,
+        domain,
+        os_name,
+        uptime_secs: sysinfo::System::uptime(),
+    }
+}
 
 #[cfg(target_os = "windows")]
 mod win_hw {
@@ -118,6 +136,9 @@ mod win_hw {
     }
 
     pub fn run_power_action(action: &str) -> Result<(), String> {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
         unsafe {
             match action {
                 "lock" => {
@@ -134,8 +155,61 @@ mod win_hw {
                     );
                     Ok(())
                 }
+                "sleep_pc" => {
+                    // Use native Win32 PowrProf SetSuspendState(FALSE, FALSE, FALSE) via rundll32
+                    std::process::Command::new("rundll32.exe")
+                        .args(["powrprof.dll,SetSuspendState", "0,1,0"])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn()
+                        .map_err(|e| format!("进入睡眠失败: {e}"))?;
+                    Ok(())
+                }
+                "signout" => {
+                    // Always restore Windows taskbar & desktop icons cleanly before signing out!
+                    crate::win32_desktop::restore_native_desktop_icons_if_hidden();
+                    crate::win32_desktop::restore_taskbar_if_modified();
+                    std::process::Command::new("shutdown.exe")
+                        .args(["/l"])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn()
+                        .map_err(|e| format!("注销当前账号失败: {e}"))?;
+                    Ok(())
+                }
+                "restart" => {
+                    crate::win32_desktop::restore_native_desktop_icons_if_hidden();
+                    crate::win32_desktop::restore_taskbar_if_modified();
+                    std::process::Command::new("shutdown.exe")
+                        .args(["/r", "/t", "0"])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn()
+                        .map_err(|e| format!("重启电脑失败: {e}"))?;
+                    Ok(())
+                }
+                "shutdown" => {
+                    crate::win32_desktop::restore_native_desktop_icons_if_hidden();
+                    crate::win32_desktop::restore_taskbar_if_modified();
+                    std::process::Command::new("shutdown.exe")
+                        .args(["/s", "/t", "0"])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn()
+                        .map_err(|e| format!("关机失败: {e}"))?;
+                    Ok(())
+                }
                 "taskmgr" => crate::win32_desktop::shell_open("taskmgr.exe", false),
                 "settings" => crate::win32_desktop::shell_open("ms-settings:", false),
+                "control" => crate::win32_desktop::shell_open("control.exe", false),
+                "screenshot" => crate::win32_desktop::shell_open("ms-screenclip:", false),
+                "calc" => crate::win32_desktop::shell_open("calc.exe", false),
+                "devmgmt" => crate::win32_desktop::shell_open("devmgmt.msc", false),
+                "services" => crate::win32_desktop::shell_open("services.msc", false),
+                "this_pc" => crate::win32_desktop::shell_open("shell:MyComputerFolder", false),
+                "recycle_bin" => crate::win32_desktop::shell_open("shell:RecycleBinFolder", false),
+                "terminal" => {
+                    let home = dirs::home_dir()
+                        .map(|p| p.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "C:\\".to_string());
+                    open_in_terminal(&home)
+                }
                 _ => Ok(()),
             }
         }

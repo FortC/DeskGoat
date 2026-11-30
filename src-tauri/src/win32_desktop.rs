@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering}
 
 static NATIVE_ICONS_HIDDEN_BY_US: AtomicBool = AtomicBool::new(false);
 static DESKTOP_EMBEDDED_ACTIVE: AtomicBool = AtomicBool::new(false);
+static NATIVE_STANDBY_MODE: AtomicBool = AtomicBool::new(false);
 static DESKTOP_HWND_RAW: AtomicIsize = AtomicIsize::new(0);
 static DOCK_HWND_RAW: AtomicIsize = AtomicIsize::new(0);
 static SEARCH_HWND_RAW: AtomicIsize = AtomicIsize::new(0);
@@ -677,7 +678,9 @@ mod win_impl {
     }
 
     pub fn ensure_desktop_pinned() {
-        if !DESKTOP_EMBEDDED_ACTIVE.load(Ordering::Relaxed) {
+        if !DESKTOP_EMBEDDED_ACTIVE.load(Ordering::Relaxed)
+            || NATIVE_STANDBY_MODE.load(Ordering::Relaxed)
+        {
             return;
         }
         let raw = DESKTOP_HWND_RAW.load(Ordering::Relaxed);
@@ -770,6 +773,25 @@ mod win_impl {
                 final_h,
                 SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
+        }
+    }
+
+    pub fn is_native_standby() -> bool {
+        NATIVE_STANDBY_MODE.load(Ordering::Relaxed)
+    }
+
+    pub fn set_native_standby(standby: bool) {
+        NATIVE_STANDBY_MODE.store(standby, Ordering::SeqCst);
+    }
+
+    pub fn hide_desktop_native() {
+        let raw = DESKTOP_HWND_RAW.load(Ordering::Relaxed);
+        if raw == 0 {
+            return;
+        }
+        unsafe {
+            let hwnd = HWND(raw as *mut _);
+            let _ = ShowWindow(hwnd, SW_HIDE);
         }
     }
 
@@ -1421,6 +1443,14 @@ pub fn position_dock_window(_hwnd_raw: isize, _position: &str, _width: i32, _hei
 pub fn show_dock_no_activate() {}
 #[cfg(not(target_os = "windows"))]
 pub fn hide_dock_native() {}
+#[cfg(not(target_os = "windows"))]
+pub fn is_native_standby() -> bool {
+    false
+}
+#[cfg(not(target_os = "windows"))]
+pub fn set_native_standby(_standby: bool) {}
+#[cfg(not(target_os = "windows"))]
+pub fn hide_desktop_native() {}
 #[cfg(not(target_os = "windows"))]
 pub fn is_dock_occluded_by_app() -> bool {
     false

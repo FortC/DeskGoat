@@ -1,9 +1,10 @@
-use crate::ai_client::generate_ai_card;
+use crate::ai_client::{chat_with_pet, generate_ai_card, generate_ai_pet};
 use crate::icons::{build_entry_from_path, scan_directory_entries};
 use crate::models::{
-    AiCard, AiGenerateRequest, AiGeneratedDraft, AppSettings, BackupSnapshotInfo, CalendarEvent,
-    DesktopEntry, DockItem, FenceItemLink, FullWorkspaceState, LayoutPreset, SearchResultItem,
-    SystemTelemetry, TodoItem, WidgetRecord,
+    AiCard, AiGenerateRequest, AiGeneratedDraft, AiPet, AiPetDraft, AiPetGenerateRequest,
+    AppSettings, BackupSnapshotInfo, CalendarEvent, DesktopEntry, DockItem, FenceItemLink,
+    FullWorkspaceState, LayoutPreset, PetChatMessage, PetChatRequest, SearchResultItem,
+    SystemTelemetry, TodoItem, WidgetRecord, WindowsAccountInfo,
 };
 use crate::state::AppState;
 use crate::win32_desktop;
@@ -409,11 +410,127 @@ pub fn hide_search_window(app: AppHandle) {
 
 #[tauri::command]
 pub fn trigger_desktop_action(app: AppHandle, action: String) {
+    if action == "enter_native_windows" {
+        enter_native_windows_mode(app);
+        return;
+    }
+    if win32_desktop::is_native_standby() {
+        restore_deskgoat_mode(app.clone());
+    }
     // Ensure desktop window is visible & notify it to open modal / perform action
     if let Some(desk) = app.get_webview_window("desktop") {
         let _ = desk.show();
         let _ = desk.emit("desktop-action", action);
     }
+}
+
+#[tauri::command]
+pub fn get_standby_state() -> bool {
+    win32_desktop::is_native_standby()
+}
+
+#[tauri::command]
+pub fn enter_native_windows_mode(app: AppHandle) {
+    if win32_desktop::is_native_standby() {
+        return;
+    }
+    // Trigger smooth GPU CSS exit transition on desktop & dock before hiding HWNDs
+    let _ = app.emit("desktop-transition", serde_json::json!({ "phase": "leaving" }));
+
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(260));
+        win32_desktop::set_native_standby(true);
+        win32_desktop::restore_taskbar_if_modified();
+        win32_desktop::restore_native_desktop_icons_if_hidden();
+        win32_desktop::hide_dock_native();
+        win32_desktop::hide_desktop_native();
+        if let Some(search_win) = app_clone.get_webview_window("search") {
+            let _ = search_win.hide();
+        }
+        if let Some(tray) = app_clone.tray_by_id("deskgoat-tray") {
+            let _ = tray.set_tooltip(Some("DeskGoat（原生 Windows 模式 · 单击恢复桌面）"));
+        }
+        let _ = app_clone.emit(
+            "standby-mode-changed",
+            serde_json::json!({ "standby": true }),
+        );
+    });
+}
+
+#[tauri::command]
+pub fn restore_deskgoat_mode(app: AppHandle) {
+    if !win32_desktop::is_native_standby() {
+        if let Some(desk) = app.get_webview_window("desktop") {
+            let _ = desk.show();
+        }
+        return;
+    }
+    let settings = app.state::<AppState>().settings.read().clone();
+
+    // Stage entering frame (scale down + opacity 0) before compositor reveals window
+    let _ = app.emit(
+        "desktop-transition",
+        serde_json::json!({ "phase": "prepare_enter" }),
+    );
+    win32_desktop::set_native_standby(false);
+
+    if settings.taskbar_mode != "show" {
+        win32_desktop::apply_taskbar_mode(&settings.taskbar_mode);
+    }
+    if settings.hide_native_icons {
+        let _ = win32_desktop::set_native_desktop_icons_visible(false);
+    }
+
+    if let Some(desk) = app.get_webview_window("desktop") {
+        let _ = desk.show();
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = desk.hwnd() {
+            let raw = hwnd.0 as isize;
+            if settings.desktop_mode == "desktop" {
+                win32_desktop::apply_desktop_embedded_mode(raw);
+            } else {
+                win32_desktop::apply_windowed_mode(raw);
+            }
+        }
+    }
+    if settings.dock_visible
+        && (!settings.dock_auto_hide || !win32_desktop::is_dock_occluded_by_app())
+    {
+        win32_desktop::show_dock_no_activate();
+    }
+
+    if let Some(tray) = app.tray_by_id("deskgoat-tray") {
+        let _ = tray.set_tooltip(Some("DeskGoat 极致桌面助手"));
+    }
+
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(35));
+        let _ = app_clone.emit(
+            "desktop-transition",
+            serde_json::json!({ "phase": "entering" }),
+        );
+        let _ = app_clone.emit(
+            "standby-mode-changed",
+            serde_json::json!({ "standby": false }),
+        );
+        let _ = app_clone.emit("toast-message", "已丝滑切回 DeskGoat 桌面模式");
+    });
+}
+
+#[tauri::command]
+pub fn toggle_native_windows_mode(app: AppHandle) {
+    if win32_desktop::is_native_standby() {
+        restore_deskgoat_mode(app);
+    } else {
+        enter_native_windows_mode(app);
+    }
+}
+
+#[tauri::command]
+pub fn get_windows_account_info() -> WindowsAccountInfo {
+    crate::hardware_control::get_windows_account_info()
 }
 
 #[tauri::command]
@@ -639,4 +756,91 @@ pub fn replace_all_widgets(
         db.upsert_widget(w)?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn list_ai_pets(state: State<'_, AppState>) -> Vec<AiPet> {
+    let db = state.db.lock();
+    db.load_ai_pets()
+}
+
+#[tauri::command]
+pub fn upsert_ai_pet(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    pet: AiPet,
+) -> Result<(), String> {
+    let mut sanitized = pet;
+    let clean_svg = crate::ai_client::sanitize_pet_svg(&sanitized.svg_markup);
+    if !clean_svg.is_empty() {
+        sanitized.svg_markup = clean_svg;
+    }
+    {
+        let db = state.db.lock();
+        db.upsert_ai_pet(&sanitized)?;
+    }
+    let _ = app.emit("ai-pets-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_ai_pet(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    {
+        let db = state.db.lock();
+        db.delete_ai_pet(&id)?;
+    }
+    let _ = app.emit("ai-pets-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_pet_messages(state: State<'_, AppState>, pet_id: String) -> Vec<PetChatMessage> {
+    let db = state.db.lock();
+    db.load_pet_messages(&pet_id, 40)
+}
+
+#[tauri::command]
+pub fn save_pet_message(
+    state: State<'_, AppState>,
+    message: PetChatMessage,
+) -> Result<(), String> {
+    let db = state.db.lock();
+    db.save_pet_message(&message)
+}
+
+#[tauri::command]
+pub fn clear_pet_messages(state: State<'_, AppState>, pet_id: String) -> Result<(), String> {
+    let db = state.db.lock();
+    db.clear_pet_messages(&pet_id)
+}
+
+#[tauri::command]
+pub async fn ai_generate_pet(
+    state: State<'_, AppState>,
+    request: AiPetGenerateRequest,
+) -> Result<AiPetDraft, String> {
+    let cfg = if let Some(ov) = request.provider_override.clone() {
+        ov
+    } else {
+        state.settings.read().ai.clone()
+    };
+    generate_ai_pet(&cfg, &request).await
+}
+
+#[tauri::command]
+pub async fn ai_pet_chat(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: PetChatRequest,
+) -> Result<String, String> {
+    let cfg = if let Some(ov) = request.provider_override.clone() {
+        ov
+    } else {
+        state.settings.read().ai.clone()
+    };
+    chat_with_pet(&app, &cfg, &request).await
 }

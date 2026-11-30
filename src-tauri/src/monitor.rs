@@ -13,7 +13,7 @@ use crate::state::AppState;
 use crate::win32_desktop::{
     check_tray_peek_auto_rehide, detect_occlusion_and_power, enforce_taskbar_block_if_active,
     ensure_desktop_pinned, get_battery_percent, hide_dock_native, is_cursor_triggering_dock,
-    is_dock_occluded_by_app, list_running_windows, show_dock_no_activate,
+    is_dock_occluded_by_app, is_native_standby, list_running_windows, show_dock_no_activate,
 };
 use std::time::Duration;
 use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, System};
@@ -36,6 +36,18 @@ pub fn start_telemetry_monitor(app: AppHandle) {
 
             loop {
                 win_poll_tick = win_poll_tick.wrapping_add(1);
+
+                // In Native Windows Standby mode, stay completely dormant at 0.00% CPU!
+                if is_native_standby() {
+                    if dock_shown {
+                        hide_dock_native();
+                        dock_shown = false;
+                        hover_revealed = false;
+                    }
+                    std::thread::sleep(Duration::from_millis(450));
+                    continue;
+                }
+
                 enforce_taskbar_block_if_active();
                 check_tray_peek_auto_rehide();
 
@@ -129,6 +141,21 @@ pub fn start_telemetry_monitor(app: AppHandle) {
 
             loop {
                 tick = tick.wrapping_add(1);
+
+                if is_native_standby() {
+                    if !last_paused {
+                        last_paused = true;
+                        let _ = app.emit(
+                            "media-pause-changed",
+                            serde_json::json!({
+                                "paused": true,
+                                "reason": "原生 Windows 待机模式（低占用休眠中）",
+                            }),
+                        );
+                    }
+                    std::thread::sleep(Duration::from_millis(2000));
+                    continue;
+                }
 
                 let (auto_pause_fs, auto_pause_bat) = {
                     let state = app.state::<AppState>();

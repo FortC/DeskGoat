@@ -2,8 +2,8 @@
 //! Stored cleanly in `%APPDATA%\DeskGoat\deskgoat.db`.
 
 use crate::models::{
-    AiCard, AppSettings, BackupSnapshotInfo, CalendarEvent, ClipboardItem, DockItem, FenceItemLink,
-    FullWorkspaceState, LayoutPreset, TodoItem, WidgetRecord,
+    AiCard, AiPet, AppSettings, BackupSnapshotInfo, CalendarEvent, ClipboardItem, DockItem,
+    FenceItemLink, FullWorkspaceState, LayoutPreset, PetChatMessage, TodoItem, WidgetRecord,
 };
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -143,6 +143,29 @@ impl Database {
                     pinned INTEGER NOT NULL DEFAULT 0,
                     created_at INTEGER NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS ai_pets (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    role_title TEXT NOT NULL DEFAULT '',
+                    personality TEXT NOT NULL DEFAULT '',
+                    system_prompt TEXT NOT NULL DEFAULT '',
+                    greeting TEXT NOT NULL DEFAULT '',
+                    svg_markup TEXT NOT NULL,
+                    accent_color TEXT NOT NULL DEFAULT '#007AFF',
+                    is_builtin INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS pet_chat_messages (
+                    id TEXT PRIMARY KEY,
+                    pet_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_pet_chat_pet_time
+                    ON pet_chat_messages (pet_id, created_at ASC);
                 "#,
             )
             .map_err(|e| format!("初始化表结构失败: {e}"))?;
@@ -611,6 +634,7 @@ impl Database {
             ai_cards: self.load_ai_cards(),
             card_kv: self.load_all_card_kv(),
             layout_presets: self.load_layout_presets(),
+            ai_pets: self.load_ai_pets(),
         }
     }
 
@@ -685,7 +709,151 @@ impl Database {
                 ).map_err(|e| e.to_string())?;
             }
         }
+        if !data.ai_pets.is_empty() {
+            tx.execute("DELETE FROM ai_pets", []).ok();
+            for p in &data.ai_pets {
+                tx.execute(
+                    "INSERT INTO ai_pets (id, name, role_title, personality, system_prompt, greeting, svg_markup, accent_color, is_builtin, created_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                    params![
+                        p.id,
+                        p.name,
+                        p.role_title,
+                        p.personality,
+                        p.system_prompt,
+                        p.greeting,
+                        p.svg_markup,
+                        p.accent_color,
+                        p.is_builtin as i32,
+                        p.created_at
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
         tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    // ---------- AI Desktop Pets & Chat History ----------
+
+    pub fn load_ai_pets(&self) -> Vec<AiPet> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, name, role_title, personality, system_prompt, greeting, svg_markup, accent_color, is_builtin, created_at
+             FROM ai_pets ORDER BY is_builtin DESC, created_at DESC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(AiPet {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    role_title: r.get(2)?,
+                    personality: r.get(3)?,
+                    system_prompt: r.get(4)?,
+                    greeting: r.get(5)?,
+                    svg_markup: r.get(6)?,
+                    accent_color: r.get(7)?,
+                    is_builtin: r.get::<_, i32>(8)? != 0,
+                    created_at: r.get(9)?,
+                })
+            })
+            .ok();
+        rows.map(|it| it.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn upsert_ai_pet(&self, pet: &AiPet) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO ai_pets (id, name, role_title, personality, system_prompt, greeting, svg_markup, accent_color, is_builtin, created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+                 ON CONFLICT(id) DO UPDATE SET
+                   name=excluded.name, role_title=excluded.role_title,
+                   personality=excluded.personality, system_prompt=excluded.system_prompt,
+                   greeting=excluded.greeting, svg_markup=excluded.svg_markup,
+                   accent_color=excluded.accent_color, is_builtin=excluded.is_builtin",
+                params![
+                    pet.id,
+                    pet.name,
+                    pet.role_title,
+                    pet.personality,
+                    pet.system_prompt,
+                    pet.greeting,
+                    pet.svg_markup,
+                    pet.accent_color,
+                    pet.is_builtin as i32,
+                    pet.created_at
+                ],
+            )
+            .map_err(|e| format!("保存桌宠失败: {e}"))?;
+        Ok(())
+    }
+
+    pub fn delete_ai_pet(&self, id: &str) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM ai_pets WHERE id = ?1", params![id])
+            .map_err(|e| format!("删除桌宠失败: {e}"))?;
+        let _ = self.conn.execute(
+            "DELETE FROM pet_chat_messages WHERE pet_id = ?1",
+            params![id],
+        );
+        Ok(())
+    }
+
+    pub fn load_pet_messages(&self, pet_id: &str, limit: usize) -> Vec<PetChatMessage> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, pet_id, role, content, created_at
+             FROM (
+                 SELECT id, pet_id, role, content, created_at
+                 FROM pet_chat_messages
+                 WHERE pet_id = ?1
+                 ORDER BY created_at DESC
+                 LIMIT ?2
+             )
+             ORDER BY created_at ASC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map(params![pet_id, limit as i64], |r| {
+                Ok(PetChatMessage {
+                    id: r.get(0)?,
+                    pet_id: r.get(1)?,
+                    role: r.get(2)?,
+                    content: r.get(3)?,
+                    created_at: r.get(4)?,
+                })
+            })
+            .ok();
+        rows.map(|it| it.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn save_pet_message(&self, msg: &PetChatMessage) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO pet_chat_messages (id, pet_id, role, content, created_at)
+                 VALUES (?1,?2,?3,?4,?5)
+                 ON CONFLICT(id) DO UPDATE SET content=excluded.content",
+                params![msg.id, msg.pet_id, msg.role, msg.content, msg.created_at],
+            )
+            .map_err(|e| format!("保存桌宠消息失败: {e}"))?;
+        // Cap per-pet chat history at 40 messages to keep SQLite compact
+        let _ = self.conn.execute(
+            "DELETE FROM pet_chat_messages WHERE pet_id = ?1 AND id NOT IN (
+                SELECT id FROM pet_chat_messages WHERE pet_id = ?1 ORDER BY created_at DESC LIMIT 40
+            )",
+            params![msg.pet_id],
+        );
+        Ok(())
+    }
+
+    pub fn clear_pet_messages(&self, pet_id: &str) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM pet_chat_messages WHERE pet_id = ?1", params![pet_id])
+            .map_err(|e| format!("清空对话失败: {e}"))?;
         Ok(())
     }
 
@@ -936,6 +1104,33 @@ mod tests {
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].id, c1.id);
         assert_ne!(remaining[0].id, c2.id);
+
+        // Verify AI Pet & Pet Chat persistence
+        let pet = AiPet {
+            id: "pet-custom-1".to_string(),
+            name: "小橘".to_string(),
+            role_title: "极客橘猫".to_string(),
+            personality: "慵懒暖心".to_string(),
+            system_prompt: "你是一只桌面橘猫".to_string(),
+            greeting: "喵~ 今天也要加油".to_string(),
+            svg_markup: "<svg viewBox=\"0 0 128 128\"><circle cx=\"64\" cy=\"64\" r=\"40\"/></svg>".to_string(),
+            accent_color: "#FF9500".to_string(),
+            is_builtin: false,
+            created_at: 1700000001,
+        };
+        db.upsert_ai_pet(&pet).unwrap();
+        assert_eq!(db.load_ai_pets().len(), 1);
+        let m1 = PetChatMessage {
+            id: "m1".to_string(),
+            pet_id: pet.id.clone(),
+            role: "user".to_string(),
+            content: "你好".to_string(),
+            created_at: 1700000002,
+        };
+        db.save_pet_message(&m1).unwrap();
+        assert_eq!(db.load_pet_messages(&pet.id, 20).len(), 1);
+        db.clear_pet_messages(&pet.id).unwrap();
+        assert!(db.load_pet_messages(&pet.id, 20).is_empty());
 
         let _ = fs::remove_dir_all(&tmp);
     }

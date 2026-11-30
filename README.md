@@ -38,12 +38,17 @@
   - `lock` / `sleep` / `taskmgr` / `tray`：锁屏 / 熄屏 / 任务管理器 / 呼出原生托盘
   - `bd ` / `g ` / `gh ` / `bi `：直达百度 / Google / GitHub / B站搜索
 
-### 6. 悬浮弹簧 Dock 栏、托盘兼容与 Win11 任务栏深度阻断
-- **悬浮弹簧 Dock**：内置原生「此电脑」快捷入口、自定义固定应用与正在运行窗口实时指示器，任意窗口最大化或触边时自动智能隐藏防遮挡。
-- **Windows 系统托盘桥接**：顶部状态栏镜像展示常驻托盘应用图标与溢出浮层，支持一键唤醒目标窗口；按 **`Alt + T`** 随时临时呼出原生任务栏与系统托盘。
-- **4 层任务栏深度阻断 + 内核守护**：支持「深度阻断 / 自动隐藏 / 保持显示」三种模式，独立轻量 `--taskbar-guard` 守护进程保证即使主程序异常退出也能 100% 恢复原生任务栏。
+### 6. 悬浮弹簧 Dock 栏、全方位固定与原生 Windows 双向切换
+- **悬浮弹簧 Dock & 全方位固定**：内置原生「此电脑」快捷入口与运行中窗口实时切换；支持**从资源管理器直接拖放文件到 Dock 固定**、右键运行中窗口一键固定，或点击 `+` 打开「固定应用与管理 Dock」应用库自由搜索添加软件/文件夹/网址与调整顺序；全屏或窗口触边自动智能隐藏零遮挡。
+- **一键退回原生 Windows 模式（`Alt + Shift + W`）**：可随时通过顶部系统菜单、控制中心、Dock 或托盘丝滑动画退回原生 Windows 桌面，完整释放任务栏阻断与还原原生桌面图标并进入 0% CPU 托盘待机，单击托盘图标或再按 `Alt + Shift + W` 立即丝滑切回。
+- **账号与电源管理 + Windows 高频工具**：顶部左侧 `DeskGoat` 菜单展示当前 Windows 账号与系统信息，集成锁屏、熄屏、睡眠、注销、重启、关机（带安全确认防误触）及 Windows 设置、控制面板、终端、屏幕截图、设备管理器等原生入口；按 **`Alt + T`** 可随时临时呼出原生托盘。
 
-### 7. AI 创意卡片工坊、待办与离线农历日历
+### 7. AI 桌面宠物与 AI 智能对话入口（零额外进程）
+- **4 款内置 Retina 矢量桌宠**：内置小山羊 Goaty、星云猫 Mochi、极客机器人 Byte、元气柴犬 Kibo，采用纯内联矢量 SVG + GPU 微动画（零额外 WebView2 进程、全屏自动 0% GPU 休眠），支持自由拖拽、缩放与抚摸互动。
+- **AI 一句话创造专属桌宠**：在「AI 桌面宠物工坊」中接入你的大模型，用自然语言描述外观与性格即可生成全新安全清洗后的矢量桌宠与人设并永久保存。
+- **桌面级 AI 对话与控机助手（`Alt + P`）**：点击桌宠或按 `Alt + P` 展开毛玻璃流式对话窗，实时感知当前 CPU / 内存 / 电量与待办数，对话中可直接触发新建待办、调节音量、切换主题、整理桌面、打开系统工具或退回原生 Windows 模式（未配置 API Key 时也支持离线快捷指令）。
+
+### 8. AI 创意卡片工坊、待办与离线农历日历
 - **AI 卡片工坊**：内置 6 款旗舰级桌面卡片，兼容 DeepSeek / 通义千问 / OpenAI / 智谱 / Kimi / 本地 Ollama，支持自然语言生成、对话迭代、HTML/CSS/JS 热编辑与安全沙盒运行。
 - **待办提醒与离线农历日历**：支持优先级、截止日期、1900–2100 年纯离线农历/干支/二十四节气/节假日与日程联动。
 - **低占用图片 / 4K 视频壁纸 & 本地备份**：`dgmedia://` HTTP 206 流式播放 + 全屏/电池自动暂停节能；全量配置存储于 `%APPDATA%\DeskGoat\deskgoat.db`（SQLite WAL），支持自动滚动快照与 `.deskgoat.json` 一键导出恢复。
@@ -53,8 +58,8 @@
 ## 安装
 
 ### 方式一：直接下载 Windows 安装包（推荐）
-- **高速直链（HTTPS）**：[DeskGoat_1.0.0_x64-setup.exe](https://www.clblog.online/dl/v1/installer/deskgoat/windows-x64/latest)
-- **GitHub Releases**：前往 [Releases 页面](https://github.com/FortC/DeskGoat/releases) 下载 `DeskGoat_1.0.0_x64-setup.exe`（标准安装版）或便携压缩包。
+- **高速直链（HTTPS）**：[DeskGoat_1.1.0_x64-setup.exe](https://www.clblog.online/dl/v1/installer/deskgoat/windows-x64/latest)
+- **GitHub Releases**：前往 [Releases 页面](https://github.com/FortC/DeskGoat/releases) 下载 `DeskGoat_1.1.0_x64-setup.exe`（标准安装版）或便携压缩包。
 
 > 运行环境：Windows 10 (1903+) / Windows 11 x64（系统自带 Microsoft Edge WebView2 运行时即可开箱使用）。
 
@@ -87,11 +92,13 @@ pnpm tauri build
 | 快捷键 / 操作 | 功能说明 |
 |---|---|
 | `Alt + Space` | 呼出 / 隐藏 Spotlight 全局搜索（支持窗口切换、应用、计算器、指令） |
+| `Alt + P` | 召唤 AI 桌面宠物并直接聚焦 AI 对话窗 |
+| `Alt + Shift + W` | 在 DeskGoat 桌面与原生 Windows 桌面之间丝滑双向切换 |
 | `Alt + V` | 秒开 Spotlight 剪贴板历史搜索模式 |
 | `Alt + T` | 临时呼出 / 收起 Windows 原生任务栏与系统托盘 |
 | 菜单栏音量区滚动滚轮 | ±4% 实时调节 Windows 系统主音量 |
+| 资源管理器拖放文件到格子 / Dock | 直接添加至目标桌面格子或固定到 Dock 栏 |
 | 双击格子标题栏 | 卷起 / 展开格子收纳（Roll-Up） |
-| 资源管理器拖放文件到格子 | 直接将本地文件或文件夹添加到目标桌面格子 |
 | 右键桌面空白处 | 快速打开「此电脑」、一键整理桌面、新建格子、打开 AI 卡片工坊或偏好设置 |
 
 - **数据与备份路径**：`%APPDATA%\DeskGoat\deskgoat.db`（可在「系统偏好设置 → 本地数据与快照」一键导出 `.deskgoat.json` 或回滚历史快照）。

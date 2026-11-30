@@ -211,6 +211,88 @@ html[data-frosted-baked="1"] .dg-menubar {
   filter: blur(5px) brightness(0.92);
 }
 
+/* Silky Native Windows <-> DeskGoat Mode Transition (GPU-only transform + opacity) */
+.dg-mode-transition {
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease,
+    filter 240ms ease;
+  will-change: transform, opacity;
+}
+.dg-mode-leaving {
+  transform: scale(0.955);
+  opacity: 0;
+  filter: blur(8px);
+}
+.dg-mode-prepare {
+  transition: none !important;
+  transform: scale(0.96);
+  opacity: 0;
+  filter: blur(6px);
+}
+.dg-dock-transition {
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
+  will-change: transform, opacity;
+}
+.dg-dock-leaving {
+  transform: translate3d(0, 38px, 0) scale(0.92);
+  opacity: 0;
+}
+.dg-dock-prepare {
+  transition: none !important;
+  transform: translate3d(0, 38px, 0) scale(0.92);
+  opacity: 0;
+}
+
+/* Ultra-lean GPU CSS Desktop Pet micro-animations (auto-paused when mediaPaused = 0% GPU!) */
+@keyframes dg-pet-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) scale(1.015, 0.99);
+  }
+}
+@keyframes dg-pet-hop {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  35% {
+    transform: translate3d(0, -14px, 0) scale(0.96, 1.06);
+  }
+  70% {
+    transform: translate3d(0, 2px, 0) scale(1.05, 0.94);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes dg-pet-blink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+.dg-pet-breathe {
+  animation: dg-pet-float 3.4s ease-in-out infinite;
+}
+.dg-pet-hopping {
+  animation: dg-pet-hop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.dg-pet-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dg-pet-blink 4.6s ease-in-out infinite;
+}
+.dg-pet-paused,
+.dg-pet-paused * {
+  animation-play-state: paused !important;
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }

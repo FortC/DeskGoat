@@ -64,9 +64,10 @@ export const SettingsBackupModal: React.FC = () => {
   const applyBuiltinLayout = useDeskStore((s) => s.applyBuiltinLayout);
   const applyFullState = useDeskStore((s) => s.applyFullState);
   const openModal = useDeskStore((s) => s.openModal);
+  const settingsInitialTab = useDeskStore((s) => s.settingsInitialTab);
   const showToast = useDeskStore((s) => s.showToast);
 
-  const [tab, setTab] = useState<SettingsTab>("optics");
+  const [tab, setTab] = useState<SettingsTab>(settingsInitialTab || "optics");
   const [snapshots, setSnapshots] = useState<BackupSnapshotInfo[]>([]);
   const [dataDir, setDataDir] = useState("");
   const [newLayoutName, setNewLayoutName] = useState("");
@@ -870,6 +871,32 @@ export const SettingsBackupModal: React.FC = () => {
                       checked={settings.showTopBar}
                       onChange={(v) => updateSettings({ showTopBar: v })}
                     />
+                  </div>
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">显示 AI 桌面宠物与对话入口</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        零额外 WebView2 进程矢量桌宠，支持 AI 定制形象与 Alt+P 快捷对话
+                      </div>
+                    </div>
+                    <AppleSwitch
+                      checked={settings.petEnabled ?? true}
+                      onChange={(v) => updateSettings({ petEnabled: v })}
+                    />
+                  </div>
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">管理固定到 Dock 栏的应用</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        搜索添加软件、文件夹或网址到 Dock，调整图标顺序
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => openModal("dock_manager")}
+                      className="px-3 py-1.5 rounded-lg bg-[var(--dg-accent-soft)] hover:bg-[var(--dg-accent)] text-[var(--dg-accent-fg)] hover:text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                    >
+                      打开 Dock 管理器
+                    </button>
                   </div>
                 </div>
               </div>

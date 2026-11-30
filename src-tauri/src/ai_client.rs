@@ -4,7 +4,10 @@
 //! and local Ollama models. Generates ultra-aesthetic, responsive HTML/CSS/JS DIY Desktop Cards
 //! integrated with the sandboxed `window.DeskGoat` live SDK.
 
-use crate::models::{AiGenerateRequest, AiGeneratedDraft, AiProviderConfig};
+use crate::models::{
+    AiGenerateRequest, AiGeneratedDraft, AiPetDraft, AiPetGenerateRequest, AiProviderConfig,
+    PetChatRequest,
+};
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde_json::Value;
@@ -242,6 +245,367 @@ pub fn parse_ai_card_json(raw: &str) -> Result<AiGeneratedDraft, String> {
     })
 }
 
+const PET_CREATOR_PROMPT: &str = r##"你是顶级 Apple / Pixar 风格角色设计师，负责为 DeskGoat Windows 桌面助手创作【超萌、高级、极简精致】的纯矢量 SVG 桌面宠物及其专属 AI 助手人设。
+
+### 严格输出格式
+请**只输出一个合法的 JSON 对象**（不要包含任何额外解释文字），字段如下：
+{
+  "name": "桌宠名字（2-6字，如 团子、小橘、Pixel）",
+  "roleTitle": "身份定位（4-10字，如 毒舌暖心代码橘猫）",
+  "personality": "性格关键词（8-18字）",
+  "greeting": "桌面气泡打招呼语（10-24字，符合人设）",
+  "accentColor": "#FF9500",
+  "systemPrompt": "给大模型的完整中文角色扮演系统提示词（80-180字），要求回复简明实用、风趣陪伴、乐于协助用户处理电脑和日常事务",
+  "svgMarkup": "<svg viewBox=\"0 0 128 128\" xmlns=\"http://www.w3.org/2000/svg\">...</svg>"
+}
+
+### SVG 设计与安全硬性准则
+1. **必须是完整、自包含、合法的 `<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">...</svg>`**，居中绘制在 128x128 画布内，四周留约 12px 呼吸边距。
+2. **高颜值矢量插画感**：使用柔和圆润的几何造型、线性/径向渐变（`<defs><linearGradient>`）、可爱腮红、清晰生动的大眼睛（高光圆点）与小配饰（眼镜/围巾/天线/耳机等），整体通透干净，在浅色和深色 macOS 桌面壁纸上都同样清晰辨识（可给主体加柔和描边或底部椭圆微投影）。
+3. **绝对安全纯净**：严禁包含 `<script>`、`<foreignObject>`、`<iframe>`、`<image>`、任何 `on*` 事件属性或外部链接。
+"##;
+
+/// Strips dangerous tags/attributes from AI-generated SVG so it can be rendered inline with zero XSS risk
+/// and zero extra iframe/WebView2 process overhead!
+pub fn sanitize_pet_svg(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    // Extract <svg ...>...</svg> block if surrounded by noise
+    if let (Some(start), Some(end)) = (s.find("<svg"), s.rfind("</svg>")) {
+        s = s[start..end + 6].to_string();
+    } else {
+        return String::new();
+    }
+
+    // Strip forbidden container blocks (case-insensitive)
+    for tag in ["script", "foreignObject", "iframe", "object", "embed", "style"] {
+        loop {
+            let lower = s.to_lowercase();
+            let open = format!("<{}", tag.to_lowercase());
+            let close = format!("</{}>", tag.to_lowercase());
+            if let Some(a) = lower.find(&open) {
+                if let Some(b_rel) = lower[a..].find(&close) {
+                    s.replace_range(a..a + b_rel + close.len(), "");
+                    continue;
+                } else if let Some(b_rel) = lower[a..].find('>') {
+                    s.replace_range(a..a + b_rel + 1, "");
+                    continue;
+                }
+            }
+            break;
+        }
+    }
+
+    // Neutralize inline event handlers (`onload=`, `onclick=`, `onerror=`) & javascript: URLs
+    let mut cleaned = String::with_capacity(s.len());
+    let mut rest = s.as_str();
+    while !rest.is_empty() {
+        let lower = rest.to_lowercase();
+        if let Some(idx) = lower.find("javascript:") {
+            cleaned.push_str(&rest[..idx]);
+            rest = &rest[idx + "javascript:".len()..];
+        } else {
+            cleaned.push_str(rest);
+            break;
+        }
+    }
+
+    // Remove on[a-z]+\s*= attributes safely
+    let bytes = cleaned.as_bytes();
+    let mut out = String::with_capacity(cleaned.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 3 < bytes.len()
+            && (bytes[i] == b' ' || bytes[i] == b'\t' || bytes[i] == b'\n')
+            && (bytes[i + 1] == b'o' || bytes[i + 1] == b'O')
+            && (bytes[i + 2] == b'n' || bytes[i + 2] == b'N')
+            && bytes[i + 3].is_ascii_alphabetic()
+        {
+            let mut j = i + 3;
+            while j < bytes.len() && bytes[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'=' {
+                j += 1;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                    let quote = bytes[j];
+                    j += 1;
+                    while j < bytes.len() && bytes[j] != quote {
+                        j += 1;
+                    }
+                    if j < bytes.len() {
+                        j += 1;
+                    }
+                } else {
+                    while j < bytes.len() && !bytes[j].is_ascii_whitespace() && bytes[j] != b'>' {
+                        j += 1;
+                    }
+                }
+                i = j;
+                continue;
+            }
+        }
+        // Advance one UTF-8 char
+        let ch = cleaned[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    out
+}
+
+pub fn parse_ai_pet_json(raw: &str) -> Result<AiPetDraft, String> {
+    let trimmed = raw.trim();
+    let candidate = if let (Some(start), Some(end)) = (trimmed.find('{'), trimmed.rfind('}')) {
+        &trimmed[start..=end]
+    } else {
+        trimmed
+    };
+    let val: Value = serde_json::from_str(candidate)
+        .map_err(|e| format!("解析 AI 桌宠 JSON 失败: {e}"))?;
+
+    let name = val
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("灵动萌宠")
+        .trim()
+        .to_string();
+    let role_title = val
+        .get("roleTitle")
+        .or_else(|| val.get("role_title"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("AI 桌面伙伴")
+        .trim()
+        .to_string();
+    let personality = val
+        .get("personality")
+        .and_then(|v| v.as_str())
+        .unwrap_or("聪明友善、幽默陪伴")
+        .trim()
+        .to_string();
+    let greeting = val
+        .get("greeting")
+        .and_then(|v| v.as_str())
+        .unwrap_or("嗨！点我随时聊天或控制电脑哦~")
+        .trim()
+        .to_string();
+    let system_prompt = val
+        .get("systemPrompt")
+        .or_else(|| val.get("system_prompt"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("你是用户的 DeskGoat 智能桌面宠物助手，回复简明、自然、有温度。")
+        .trim()
+        .to_string();
+    let accent_color = val
+        .get("accentColor")
+        .or_else(|| val.get("accent_color"))
+        .and_then(|v| v.as_str())
+        .filter(|c| c.starts_with('#') && (c.len() == 4 || c.len() == 7))
+        .unwrap_or("#007AFF")
+        .to_string();
+    let raw_svg = val
+        .get("svgMarkup")
+        .or_else(|| val.get("svg_markup"))
+        .or_else(|| val.get("svg"))
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "AI 响应缺少 svgMarkup 矢量图形字段".to_string())?;
+
+    let svg_markup = sanitize_pet_svg(raw_svg);
+    if svg_markup.is_empty() {
+        return Err("AI 生成的 SVG 图形无效，请重试或换一种描述".to_string());
+    }
+
+    Ok(AiPetDraft {
+        name,
+        role_title,
+        personality,
+        system_prompt,
+        greeting,
+        svg_markup,
+        accent_color,
+    })
+}
+
+pub async fn generate_ai_pet(
+    cfg: &AiProviderConfig,
+    req: &AiPetGenerateRequest,
+) -> Result<AiPetDraft, String> {
+    if cfg.base_url.trim().is_empty() {
+        return Err("请先在「系统偏好设置 → AI 模型接口」配置 Base URL".to_string());
+    }
+    let is_local = cfg.base_url.contains("localhost") || cfg.base_url.contains("127.0.0.1");
+    if cfg.api_key.trim().is_empty() && !is_local {
+        return Err("尚未填写 AI API Key，请先在「系统偏好设置 → AI 模型接口」填入密钥（或使用本地 Ollama）".to_string());
+    }
+
+    let endpoint = format!("{}/chat/completions", cfg.base_url.trim_end_matches('/'));
+    let client = Client::builder()
+        .timeout(std::time::Duration::from_secs(90))
+        .build()
+        .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
+
+    let body = serde_json::json!({
+        "model": cfg.model,
+        "temperature": cfg.temperature.clamp(0.4, 1.0),
+        "stream": false,
+        "messages": [
+            { "role": "system", "content": PET_CREATOR_PROMPT },
+            { "role": "user", "content": format!("请为我设计一只桌面宠物：{}", req.prompt) }
+        ]
+    });
+
+    let mut req_builder = client.post(&endpoint).header("Content-Type", "application/json");
+    if !cfg.api_key.trim().is_empty() {
+        req_builder = req_builder.header("Authorization", format!("Bearer {}", cfg.api_key.trim()));
+    }
+
+    let resp = req_builder
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("请求 AI 接口失败: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        let err_text = resp.text().await.unwrap_or_default();
+        return Err(format!("AI 接口返回错误 ({}): {}", status.as_u16(), err_text));
+    }
+
+    let json: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("读取 AI 响应失败: {e}"))?;
+    let content = json
+        .pointer("/choices/0/message/content")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "AI 响应内容为空".to_string())?;
+
+    parse_ai_pet_json(content)
+}
+
+pub async fn chat_with_pet(
+    app: &AppHandle,
+    cfg: &AiProviderConfig,
+    req: &PetChatRequest,
+) -> Result<String, String> {
+    if cfg.base_url.trim().is_empty() {
+        return Err("NO_AI_CONFIG".to_string());
+    }
+    let is_local = cfg.base_url.contains("localhost") || cfg.base_url.contains("127.0.0.1");
+    if cfg.api_key.trim().is_empty() && !is_local {
+        return Err("NO_AI_CONFIG".to_string());
+    }
+
+    let action_instructions = format!(
+        "{}\n\n---\n你是 DeskGoat Windows 桌面助手的智能桌宠「{}」（{}）。\n当前电脑实时状态：{}\n\n回答准则：\n1. 回答自然、简练、有温度，像贴心桌面伙伴；技术/代码问题直接给清晰方案。\n2. 如果用户明确要求你操作电脑或 DeskGoat，可在回复末尾附带最多 1–2 个动作标签（界面会自动转为执行操作，不要向用户解释标签语法）：\n   - 添加桌面待办：[[ACTION:ADD_TODO:待办内容]]\n   - 切换浅色/深空灰主题：[[ACTION:SET_THEME:macos-light]] 或 [[ACTION:SET_THEME:macos-dark]]\n   - 调整系统音量(0-100)：[[ACTION:SET_VOLUME:50]]\n   - 一键智能整理桌面：[[ACTION:ORGANIZE_DESKTOP]]\n   - 打开系统工具(this_pc/taskmgr/settings/control/terminal/screenshot/calc)：[[ACTION:OPEN_PANEL:taskmgr]]\n   - 锁屏：[[ACTION:OPEN_PANEL:lock]]\n   - 退回原生 Windows 模式：[[ACTION:NATIVE_MODE]]",
+        req.pet.system_prompt, req.pet.name, req.pet.role_title, req.live_context
+    );
+
+    let mut messages = Vec::with_capacity(req.history.len() + 2);
+    messages.push(serde_json::json!({ "role": "system", "content": action_instructions }));
+    for h in req.history.iter().rev().take(12).rev() {
+        if h.role == "user" || h.role == "assistant" {
+            messages.push(serde_json::json!({ "role": h.role, "content": h.content }));
+        }
+    }
+    messages.push(serde_json::json!({ "role": "user", "content": req.message }));
+
+    let endpoint = format!("{}/chat/completions", cfg.base_url.trim_end_matches('/'));
+    let client = Client::builder()
+        .timeout(std::time::Duration::from_secs(75))
+        .build()
+        .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
+
+    let body = serde_json::json!({
+        "model": cfg.model,
+        "temperature": cfg.temperature.clamp(0.2, 1.0),
+        "stream": true,
+        "messages": messages
+    });
+
+    let mut req_builder = client.post(&endpoint).header("Content-Type", "application/json");
+    if !cfg.api_key.trim().is_empty() {
+        req_builder = req_builder.header("Authorization", format!("Bearer {}", cfg.api_key.trim()));
+    }
+
+    let resp = req_builder
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("连接 AI 模型失败: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        let err_text = resp.text().await.unwrap_or_default();
+        return Err(format!("AI 接口返回错误 ({}): {}", status.as_u16(), err_text));
+    }
+
+    let mut full_content = String::new();
+    let mut buffer = String::new();
+    let mut stream = resp.bytes_stream();
+
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = chunk_res.map_err(|e| format!("流式对话中断: {e}"))?;
+        let text = String::from_utf8_lossy(&chunk);
+        buffer.push_str(&text);
+
+        while let Some(nl_idx) = buffer.find('\n') {
+            let line = buffer[..nl_idx].trim().to_string();
+            buffer.drain(..=nl_idx);
+            if line.is_empty() || line.starts_with(':') {
+                continue;
+            }
+            if let Some(data) = line.strip_prefix("data:").map(str::trim) {
+                if data == "[DONE]" {
+                    continue;
+                }
+                if let Ok(parsed) = serde_json::from_str::<Value>(data) {
+                    if let Some(delta) = parsed
+                        .pointer("/choices/0/delta/content")
+                        .and_then(|v| v.as_str())
+                    {
+                        full_content.push_str(delta);
+                        let _ = app.emit(
+                            "ai-pet-stream",
+                            serde_json::json!({ "requestId": req.request_id, "delta": delta }),
+                        );
+                    } else if let Some(msg) = parsed
+                        .pointer("/choices/0/message/content")
+                        .and_then(|v| v.as_str())
+                    {
+                        full_content.push_str(msg);
+                    }
+                }
+            } else if line.starts_with('{') {
+                if let Ok(parsed) = serde_json::from_str::<Value>(&line) {
+                    if let Some(msg) = parsed
+                        .pointer("/choices/0/message/content")
+                        .and_then(|v| v.as_str())
+                    {
+                        full_content.push_str(msg);
+                    }
+                }
+            }
+        }
+    }
+
+    if full_content.is_empty() && !buffer.trim().is_empty() {
+        if let Ok(parsed) = serde_json::from_str::<Value>(buffer.trim()) {
+            if let Some(msg) = parsed
+                .pointer("/choices/0/message/content")
+                .and_then(|v| v.as_str())
+            {
+                full_content.push_str(msg);
+            }
+        }
+    }
+
+    Ok(full_content)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,5 +630,16 @@ Here is your card:
         assert_eq!(parsed.title, "极简倒数日");
         assert_eq!(parsed.default_w, 340.0);
         assert!(parsed.html.contains("Hello"));
+    }
+
+    #[test]
+    fn sanitizes_ai_pet_svg_safely() {
+        let dirty = r#"<svg viewBox="0 0 128 128" onload="alert(1)"><script>evil()</script><circle cx="64" cy="64" r="30" onclick="bad()"/></svg>"#;
+        let clean = sanitize_pet_svg(dirty);
+        assert!(clean.starts_with("<svg"));
+        assert!(!clean.contains("<script"));
+        assert!(!clean.contains("onload"));
+        assert!(!clean.contains("onclick"));
+        assert!(clean.contains("<circle"));
     }
 }

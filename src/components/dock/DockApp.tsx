@@ -1,13 +1,19 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
   ChevronUp,
   Cpu,
   ExternalLink,
   Film,
   FolderKanban,
+  FolderOpen,
   Globe,
   HardDrive,
   LayoutGrid,
+  LogOut,
   Minus,
   Monitor,
   Pin,
@@ -52,9 +58,13 @@ export const DockApp: React.FC = () => {
   const [themeStyle, setThemeStyle] = useState<string>("macos-light");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
-  const [ctxItem, setCtxItem] = useState<{ item: DockItem; x: number } | null>(null);
+  const [ctxItem, setCtxItem] = useState<{ item: DockItem; idx: number; x: number } | null>(null);
   const [ctxWin, setCtxWin] = useState<{ win: RunningWindowItem; x: number } | null>(null);
   const [pcMenuX, setPcMenuX] = useState<number | null>(null);
+  const [dockTransition, setDockTransition] = useState<"idle" | "leaving" | "prepare_enter">(
+    "idle"
+  );
+  const [dropActive, setDropActive] = useState(false);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -82,6 +92,51 @@ export const DockApp: React.FC = () => {
       unsubs.push(
         await api.onEvent<SystemTelemetry>("system-telemetry", (t) => setTelemetry(t))
       );
+      unsubs.push(
+        await api.onEvent<{ phase: string }>("desktop-transition", (ev) => {
+          if (ev.phase === "leaving") setDockTransition("leaving");
+          else if (ev.phase === "prepare_enter") setDockTransition("prepare_enter");
+          else if (ev.phase === "entering") setDockTransition("idle");
+        })
+      );
+      // Native Windows Explorer drag-and-drop directly onto Dock to pin apps/files/folders!
+      const dropUnlisten = await getCurrentWindow()
+        .onDragDropEvent(async (event) => {
+          const payload = event.payload;
+          if (payload.type === "enter" || payload.type === "over") {
+            setDropActive(true);
+          } else if (payload.type === "leave") {
+            setDropActive(false);
+          } else if (payload.type === "drop") {
+            setDropActive(false);
+            if (!payload.paths?.length) return;
+            const cur = await api.getWorkspaceState().then((s) => s.dockItems).catch(() => []);
+            const next = [...cur];
+            let added = 0;
+            for (const p of payload.paths) {
+              if (next.some((d) => d.target.toLowerCase() === p.toLowerCase())) continue;
+              try {
+                const info = await api.inspectSingleFile(p);
+                next.push({
+                  id: crypto.randomUUID(),
+                  name: info.name,
+                  target: info.path,
+                  itemType: "app",
+                  iconUrl: info.iconUrl,
+                  badgeColor: null,
+                  sortOrder: next.length,
+                });
+                added += 1;
+              } catch {}
+            }
+            if (added > 0) {
+              setDockItems(next);
+              await api.saveDockItems(next);
+            }
+          }
+        })
+        .catch(() => null);
+      if (dropUnlisten) unsubs.push(dropUnlisten);
     };
     bind();
     const closeCtx = () => {
@@ -132,6 +187,17 @@ export const DockApp: React.FC = () => {
       onClick: () => api.toggleSearchWindow(),
     },
     {
+      id: "core-pet",
+      label: "AI 桌面宠物对话 (Alt+P) · 右键 AI 造宠",
+      gradient: "from-[#FF6B9D] to-[#AF52DE]",
+      icon: <Bot className="w-5 h-5 text-white drop-shadow-xs" />,
+      onClick: () => api.triggerDesktopAction("open_pet_chat"),
+      onContextMenu: (e) => {
+        e.preventDefault();
+        api.triggerDesktopAction("open_pet_studio");
+      },
+    },
+    {
       id: "core-ai",
       label: "AI 卡片工坊",
       gradient: "from-[#6E6CE0] to-[#5856D6]",
@@ -171,6 +237,13 @@ export const DockApp: React.FC = () => {
       },
     },
     {
+      id: "core-native",
+      label: "一键退回原生 Windows 模式 (Alt+Shift+W)",
+      gradient: "from-[#5E5CE6] to-[#3634A3]",
+      icon: <LogOut className="w-4.5 h-4.5 text-white drop-shadow-xs" />,
+      onClick: () => api.enterNativeWindowsMode(),
+    },
+    {
       id: "core-set",
       label: "系统偏好设置",
       gradient: "from-[#A1A1A6] to-[#6E6E73]",
@@ -195,6 +268,18 @@ export const DockApp: React.FC = () => {
     if (dist === 1) return -5;
     if (dist === 2) return -2;
     return 0;
+  };
+
+  const handleMoveDockItem = async (idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    if (target < 0 || target >= dockItems.length) return;
+    const copy = [...dockItems];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(target, 0, moved);
+    const next = copy.map((d, i) => ({ ...d, sortOrder: i }));
+    setDockItems(next);
+    await api.saveDockItems(next);
+    setCtxItem(null);
   };
 
   const handleRemoveDockItem = async (id: string) => {
@@ -270,7 +355,15 @@ export const DockApp: React.FC = () => {
       onMouseLeave={() => setHoverIdx(null)}
       className={`w-screen h-screen flex items-end justify-center pt-10 pb-2 px-3 bg-transparent overflow-visible ${themeClass}`}
     >
-      <div className="relative flex items-center gap-1.5 px-3 py-2 rounded-[20px] dg-dock-glass transition-all duration-200 ease-out max-w-full">
+      <div
+        className={`relative flex items-center gap-1.5 px-3 py-2 rounded-[20px] dg-dock-glass dg-dock-transition max-w-full ${
+          dockTransition === "leaving"
+            ? "dg-dock-leaving"
+            : dockTransition === "prepare_enter"
+            ? "dg-dock-prepare"
+            : ""
+        } ${dropActive ? "ring-2 ring-[var(--dg-accent)] scale-[1.02]" : ""}`}
+      >
         {/* Slot #0 (macOS Finder Position): Dedicated "此电脑 (我的电脑)" Native Shortcut */}
         <div className="relative flex flex-col items-center">
           {hoverIdx === 0 && (
@@ -331,7 +424,7 @@ export const DockApp: React.FC = () => {
                   e.preventDefault();
                   setPcMenuX(null);
                   setCtxWin(null);
-                  setCtxItem({ item, x: e.clientX });
+                  setCtxItem({ item, idx, x: e.clientX });
                 }}
                 style={{
                   transform: `translate3d(0, ${lift}px, 0) scale(${scale})`,
@@ -366,8 +459,12 @@ export const DockApp: React.FC = () => {
         })}
 
         <button
-          title="固定新应用到 Dock 栏"
-          onClick={handlePinAppDirect}
+          title="固定应用到 Dock 栏（左键打开应用库 · 右键选本地文件 · 也支持直接拖放）"
+          onClick={() => api.triggerDesktopAction("open_dock_manager")}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            handlePinAppDirect();
+          }}
           className="w-7 h-7 rounded-full bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-dashed border-[var(--dg-outline)] flex items-center justify-center text-[var(--dg-fg-sec)] transition-colors cursor-pointer mb-1.5"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -475,14 +572,50 @@ export const DockApp: React.FC = () => {
       {ctxItem && (
         <div
           onClick={(e) => e.stopPropagation()}
-          style={{ position: "fixed", left: Math.max(12, ctxItem.x - 68), bottom: 82 }}
-          className="rounded-xl dg-pill-glass p-1 shadow-xl z-50"
+          style={{ position: "fixed", left: Math.max(12, ctxItem.x - 84), bottom: 82 }}
+          className="w-48 rounded-xl dg-pill-glass p-1 text-xs text-[var(--dg-fg)] shadow-xl z-50 flex flex-col gap-0.5"
         >
           <button
-            onClick={() => handleRemoveDockItem(ctxItem.item.id)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-rose-500 hover:text-white text-xs font-medium text-rose-500 whitespace-nowrap cursor-pointer"
+            onClick={() => {
+              api.launchTarget(ctxItem.item.target);
+              setCtxItem(null);
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
           >
-            <Trash2 className="w-3.5 h-3.5" /> 从 Dock 移除「{ctxItem.item.name}」
+            <ExternalLink className="w-3.5 h-3.5" /> 打开「{ctxItem.item.name}」
+          </button>
+          {ctxItem.item.itemType !== "url" && (
+            <button
+              onClick={() => {
+                api.revealInExplorer(ctxItem.item.target);
+                setCtxItem(null);
+              }}
+              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" /> 在资源管理器中显示
+            </button>
+          )}
+          <div className="flex gap-1 px-1 py-0.5 border-t border-[var(--dg-divider)] mt-0.5 pt-1">
+            <button
+              disabled={ctxItem.idx === 0}
+              onClick={() => handleMoveDockItem(ctxItem.idx, -1)}
+              className="flex-1 flex items-center justify-center gap-1 py-1 rounded-md hover:bg-[var(--dg-hover)] disabled:opacity-35 cursor-pointer"
+            >
+              <ArrowLeft className="w-3 h-3" /> 左移
+            </button>
+            <button
+              disabled={ctxItem.idx === dockItems.length - 1}
+              onClick={() => handleMoveDockItem(ctxItem.idx, 1)}
+              className="flex-1 flex items-center justify-center gap-1 py-1 rounded-md hover:bg-[var(--dg-hover)] disabled:opacity-35 cursor-pointer"
+            >
+              右移 <ArrowRight className="w-3 h-3" />
+            </button>
+          </div>
+          <button
+            onClick={() => handleRemoveDockItem(ctxItem.item.id)}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-rose-500 hover:text-white text-rose-500 text-left border-t border-[var(--dg-divider)] mt-0.5 pt-1.5 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> 从 Dock 移除
           </button>
         </div>
       )}
