@@ -38,8 +38,9 @@
   - `lock` / `sleep` / `taskmgr` / `tray`：锁屏 / 熄屏 / 任务管理器 / 呼出原生托盘
   - `bd ` / `g ` / `gh ` / `bi `：直达百度 / Google / GitHub / B站搜索
 
-### 6. 悬浮弹簧 Dock 栏、全方位固定与原生 Windows 双向切换
+### 6. 悬浮弹簧 Dock 栏、通讯消息红点动效与原生 Windows 双向切换
 - **悬浮弹簧 Dock & 全方位固定**：内置原生「此电脑」快捷入口与运行中窗口实时切换；支持**从资源管理器直接拖放文件到 Dock 固定**、右键运行中窗口一键固定，或点击 `+` 打开「固定应用与管理 Dock」应用库自由搜索添加软件/文件夹/网址与调整顺序；全屏或窗口触边自动智能隐藏零遮挡。
+- **通讯软件未读消息动效提醒（微信 / 新点 / 企微 / QQ / 飞书 / 钉钉等）**：即使在深度阻断 Windows 原生任务栏时，通过 Win32 `HSHELL_FLASH` 闪烁钩子 + 标题未读解析 + `wpndatabase.db` 通知增量监听（空闲 0% CPU / 0% GPU），在 Dock 图标与顶部菜单栏实时显示红点数字角标、脉冲光环与柔和弹跳动效，点击直达聊天窗口并自动消除提醒。
 - **一键退回原生 Windows 模式（`Alt + Shift + W`）**：可随时通过顶部系统菜单、控制中心、Dock 或托盘丝滑动画退回原生 Windows 桌面，完整释放任务栏阻断与还原原生桌面图标并进入 0% CPU 托盘待机，单击托盘图标或再按 `Alt + Shift + W` 立即丝滑切回。
 - **账号与电源管理 + Windows 高频工具**：顶部左侧 `DeskGoat` 菜单展示当前 Windows 账号与系统信息，集成锁屏、熄屏、睡眠、注销、重启、关机（带安全确认防误触）及 Windows 设置、控制面板、终端、屏幕截图、设备管理器等原生入口；按 **`Alt + T`** 可随时临时呼出原生托盘。
 
@@ -57,9 +58,10 @@
 
 ## 安装
 
-### 方式一：直接下载 Windows 安装包（推荐）
-- **高速直链（HTTPS）**：[DeskGoat_1.1.0_x64-setup.exe](https://www.clblog.online/dl/v1/installer/deskgoat/windows-x64/latest)
-- **GitHub Releases**：前往 [Releases 页面](https://github.com/FortC/DeskGoat/releases) 下载 `DeskGoat_1.1.0_x64-setup.exe`（标准安装版）或便携压缩包。
+### 方式一：直接下载 Windows 安装包（推荐，内置灰度增量自动更新）
+- **高速直链（HTTPS）**：[DeskGoat_1.2.0_x64-setup.exe](https://www.clblog.online/dl/v1/installer/deskgoat/windows-x64/latest)
+- **GitHub Releases**：前往 [Releases 页面](https://github.com/FortC/DeskGoat/releases) 下载 `DeskGoat_1.2.0_x64-setup.exe`（标准安装版）或便携压缩包。
+- **应用内灰度增量更新**：安装后可在「系统偏好设置 → 关于与灰度更新」查看匿名灰度分组、切换 `stable` / `beta` 通道并一键差异块增量升级。
 
 > 运行环境：Windows 10 (1903+) / Windows 11 x64（系统自带 Microsoft Edge WebView2 运行时即可开箱使用）。
 

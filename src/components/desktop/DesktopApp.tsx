@@ -12,6 +12,7 @@ import {
   ClipboardList,
   Copy,
   Cpu,
+  Download,
   Film,
   FolderKanban,
   HardDrive,
@@ -21,6 +22,7 @@ import {
   Leaf,
   Lock,
   LogOut,
+  MessageCircle,
   Monitor,
   MonitorOff,
   Pin,
@@ -63,11 +65,13 @@ import { PetStudioModal } from "../modals/PetStudioModal";
 import { api, isTauri } from "../../lib/tauri";
 import type {
   AppSettings,
+  AppUnreadAlert,
   AudioState,
   ClipboardItem,
   FullWorkspaceState,
   SystemTelemetry,
   SystemTrayApp,
+  UpdateCheckResult,
   WindowsAccountInfo,
 } from "../../types";
 
@@ -127,6 +131,8 @@ export const DesktopApp: React.FC = () => {
   >(null);
   const [fileDropHint, setFileDropHint] = useState<string | null>(null);
   const [quickLayoutName, setQuickLayoutName] = useState("");
+  const [unreadAlerts, setUnreadAlerts] = useState<AppUnreadAlert[]>([]);
+  const [availUpdate, setAvailUpdate] = useState<UpdateCheckResult | null>(null);
 
   const closeAllPopovers = () => {
     setBlankMenu(null);
@@ -192,6 +198,7 @@ export const DesktopApp: React.FC = () => {
     refreshAudio();
     if (isTauri()) {
       api.getWindowsAccountInfo().then(setAccountInfo).catch(() => {});
+      api.listUnreadAlerts().then(setUnreadAlerts).catch(() => {});
     }
     const tid = setInterval(() => {
       if (!document.hidden && !useDeskStore.getState().mediaPaused) {
@@ -200,6 +207,25 @@ export const DesktopApp: React.FC = () => {
     }, 45000);
     return () => clearInterval(tid);
   }, [hydrate]);
+
+  // Silent one-shot gray-rollout update check 12s after startup (zero polling!)
+  useEffect(() => {
+    if (!isTauri() || settings.autoCheckUpdates === false) return;
+    const ch = settings.updateChannel || "stable";
+    const timer = setTimeout(() => {
+      api
+        .checkForUpdates(ch)
+        .then((res) => {
+          if (res.updateAvailable && res.inRollout) {
+            setAvailUpdate(res);
+          } else {
+            setAvailUpdate(null);
+          }
+        })
+        .catch(() => {});
+    }, 12000);
+    return () => clearTimeout(timer);
+  }, [settings.autoCheckUpdates, settings.updateChannel]);
 
   // Optional sunrise/sunset automatic macOS Light <-> Space Gray Dark appearance schedule
   useEffect(() => {
@@ -356,6 +382,11 @@ export const DesktopApp: React.FC = () => {
       );
       unsubs.push(
         await api.onEvent<void>("clipboard-updated", () => refreshClipboard())
+      );
+      unsubs.push(
+        await api.onEvent<AppUnreadAlert[]>("im-unread-updated", (alerts) =>
+          setUnreadAlerts(alerts)
+        )
       );
       unsubs.push(
         await api.onEvent<{ phase: string }>("desktop-transition", (ev) => {
@@ -522,7 +553,7 @@ export const DesktopApp: React.FC = () => {
                       }}
                       className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white flex items-center gap-2 text-left text-xs cursor-pointer"
                     >
-                      <Info className="w-3.5 h-3.5" /> 关于 DeskGoat 与联系作者
+                      <Info className="w-3.5 h-3.5" /> 关于与灰度更新
                     </button>
                     <button
                       onClick={() => {
@@ -779,30 +810,111 @@ export const DesktopApp: React.FC = () => {
             </button>
           </div>
 
-          {/* Right macOS Menu Bar Status Icons + Windows System Tray Compatibility Cluster */}
+          {/* Right macOS Menu Bar Status Icons + Live IM Unread Pill + Windows System Tray Cluster */}
           <div className="flex items-center gap-1">
+            {/* Real-time IM Unread Message Pill (shows which chat apps got new messages!) */}
+            {unreadAlerts.length > 0 && (
+              <button
+                data-testid="menubar-unread-pill"
+                title="点击直达新消息窗口 · 右键清除全部红点提醒"
+                onClick={() => {
+                  const first = unreadAlerts[0];
+                  if (!first) return;
+                  api.clearAppUnread(first.appKey, first.hwnd || undefined);
+                  if (first.hwnd) {
+                    api.toggleRunningWindow(first.hwnd);
+                  } else if (first.pid > 0 || first.exePath) {
+                    api.activateSystemTrayApp(first.pid, first.exePath);
+                  }
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  api.clearAllUnreadAlerts();
+                  showToast("已清除所有未读消息红点提醒");
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-0.5 mr-1 rounded-full bg-[#FF3B30]/14 hover:bg-[#FF3B30] text-[#FF3B30] hover:text-white border border-[#FF3B30]/35 text-[11px] font-semibold transition-colors cursor-pointer shadow-xs"
+              >
+                <span className="relative flex w-2 h-2 shrink-0">
+                  <span className="absolute inset-0 rounded-full bg-[#FF3B30] dg-unread-sonar" />
+                  <span className="relative w-2 h-2 rounded-full bg-[#FF3B30]" />
+                </span>
+                <MessageCircle className="w-3 h-3 shrink-0" />
+                <span className="max-w-[200px] truncate">
+                  {unreadAlerts
+                    .slice(0, 2)
+                    .map((a) => (a.unreadCount > 0 ? `${a.appName} ${a.unreadCount}` : a.appName))
+                    .join(" · ")}
+                  {unreadAlerts.length > 2 ? ` +${unreadAlerts.length - 2}` : ""}
+                </span>
+              </button>
+            )}
+
+            {/* Silent Gray-Rollout Update Available Pill */}
+            {availUpdate?.updateAvailable && availUpdate.inRollout && (
+              <button
+                data-testid="menubar-update-pill"
+                title={`发现新版本 v${availUpdate.latestVersion}（已命中灰度放量），点击查看增量更新`}
+                onClick={() => openModal("settings", null, "about")}
+                className="hidden sm:flex items-center gap-1 px-2 py-0.5 mr-1 rounded-full bg-[#007AFF]/14 hover:bg-[#007AFF] text-[#007AFF] hover:text-white border border-[#007AFF]/30 text-[10.5px] font-semibold transition-colors cursor-pointer"
+              >
+                <Download className="w-3 h-3" />
+                <span>v{availUpdate.latestVersion}</span>
+              </button>
+            )}
+
             {/* Live Windows System Tray Mirrored Icons (top 4 promoted/active tray apps) */}
             {trayApps.length > 0 && (
               <div className="hidden lg:flex items-center gap-0.5 pr-1 mr-0.5 border-r border-[var(--dg-divider)]">
-                {trayApps.slice(0, 4).map((ta) => (
-                  <button
-                    key={ta.id}
-                    title={`${ta.tooltip}（点击切出窗口）`}
-                    onClick={() => api.activateSystemTrayApp(ta.pid, ta.exePath)}
-                    className="w-6 h-6 rounded-md hover:bg-[var(--dg-hover)] flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    {ta.iconUrl ? (
-                      <img
-                        src={ta.iconUrl}
-                        alt={ta.name}
-                        draggable={false}
-                        className="w-4 h-4 object-contain"
-                      />
-                    ) : (
-                      <span className="w-2 h-2 rounded-full bg-[var(--dg-accent)]" />
-                    )}
-                  </button>
-                ))}
+                {trayApps.slice(0, 4).map((ta) => {
+                  const taExe = ta.exePath.toLowerCase();
+                  const taName = ta.name.toLowerCase();
+                  const taUnread = unreadAlerts.find(
+                    (a) =>
+                      (a.appKey && taExe.includes(a.appKey.toLowerCase())) ||
+                      (a.appName && taName.includes(a.appName.toLowerCase())) ||
+                      ((a.appKey === "wechat" || a.appKey === "weixin") &&
+                        (taName.includes("微信") || taExe.includes("wechat") || taExe.includes("weixin"))) ||
+                      (a.appKey.includes("epoint") &&
+                        (taName.includes("新点") || taExe.includes("epoint")))
+                  );
+                  return (
+                    <button
+                      key={ta.id}
+                      title={
+                        taUnread
+                          ? `${ta.name} · ${
+                              taUnread.unreadCount > 0
+                                ? `有 ${taUnread.unreadCount} 条新消息`
+                                : "收到新消息"
+                            }（点击直达）`
+                          : `${ta.tooltip}（点击切出窗口）`
+                      }
+                      onClick={() => {
+                        if (taUnread) {
+                          api.clearAppUnread(taUnread.appKey, taUnread.hwnd || undefined);
+                        }
+                        api.activateSystemTrayApp(ta.pid, ta.exePath);
+                      }}
+                      className={`relative w-6 h-6 rounded-md hover:bg-[var(--dg-hover)] flex items-center justify-center transition-colors cursor-pointer ${
+                        taUnread ? "dg-unread-bounce" : ""
+                      }`}
+                    >
+                      {ta.iconUrl ? (
+                        <img
+                          src={ta.iconUrl}
+                          alt={ta.name}
+                          draggable={false}
+                          className="w-4 h-4 object-contain"
+                        />
+                      ) : (
+                        <span className="w-2 h-2 rounded-full bg-[var(--dg-accent)]" />
+                      )}
+                      {taUnread && (
+                        <span className="pointer-events-none absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-[#FF3B30] ring-1 ring-white shadow-xs" />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
 

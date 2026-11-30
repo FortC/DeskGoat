@@ -2,10 +2,14 @@ import React, { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import {
   Bug,
+  CheckCircle2,
+  CloudDownload,
   Copy,
   ExternalLink,
   Globe,
+  Loader2,
   Mail,
+  RefreshCw,
   Scale,
   Sparkles,
   User,
@@ -13,6 +17,7 @@ import {
 import pkg from "../../../package.json";
 import { api, isTauri } from "../../lib/tauri";
 import { useDeskStore } from "../../store/useDeskStore";
+import type { UpdateCheckResult, UpdateCohortInfo, UpdateProgressEvent } from "../../types";
 
 const AUTHOR_NAME = "Caoyuhao";
 const AUTHOR_EMAIL = "1245507952@qq.com";
@@ -22,8 +27,17 @@ const GITEE_URL = "https://gitee.com/caoyuhao97/DeskGoat";
 const ISSUES_URL = "https://github.com/FortC/DeskGoat/issues";
 
 export const AboutPanel: React.FC = () => {
+  const settings = useDeskStore((s) => s.settings);
+  const updateSettings = useDeskStore((s) => s.updateSettings);
   const showToast = useDeskStore((s) => s.showToast);
+
   const [appVersion, setAppVersion] = useState<string>(pkg.version);
+  const [cohortInfo, setCohortInfo] = useState<UpdateCohortInfo | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [checkResult, setCheckResult] = useState<UpdateCheckResult | null>(null);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<UpdateProgressEvent | null>(null);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -32,7 +46,52 @@ export const AboutPanel: React.FC = () => {
         if (v) setAppVersion(v);
       })
       .catch(() => {});
+    api.getUpdateCohort().then(setCohortInfo).catch(() => {});
+
+    let unsub: (() => void) | null = null;
+    api
+      .onEvent<UpdateProgressEvent>("update-progress", (ev) => setProgress(ev))
+      .then((fn) => {
+        unsub = fn;
+      });
+    return () => {
+      if (unsub) unsub();
+    };
   }, []);
+
+  const handleCheckUpdates = async (explicitChannel?: string) => {
+    if (!isTauri() || checking) return;
+    setChecking(true);
+    setCheckError(null);
+    try {
+      const ch = explicitChannel || settings.updateChannel || "stable";
+      const res = await api.checkForUpdates(ch);
+      setCheckResult(res);
+      if (res.updateAvailable && res.inRollout) {
+        showToast(`发现灰度新版本 v${res.latestVersion}！`);
+      } else {
+        showToast(`当前已是最新可用版本 v${res.currentVersion}`);
+      }
+    } catch (e: any) {
+      setCheckError(String(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleApplyUpdate = async () => {
+    if (!isTauri() || updating) return;
+    setUpdating(true);
+    setCheckError(null);
+    try {
+      const ch = settings.updateChannel || "stable";
+      const msg = await api.downloadAndApplyUpdate(ch);
+      showToast(msg);
+    } catch (e: any) {
+      setCheckError(String(e));
+      setUpdating(false);
+    }
+  };
 
   const openExternal = (url: string) => {
     if (isTauri()) {
@@ -55,6 +114,12 @@ export const AboutPanel: React.FC = () => {
     }
   };
 
+  const curChannel = settings.updateChannel === "beta" ? "beta" : "stable";
+  const pct =
+    progress && progress.totalChunks > 0
+      ? Math.min(100, Math.round((progress.doneChunks / progress.totalChunks) * 100))
+      : 0;
+
   return (
     <div className="flex flex-col gap-4">
       {/* macOS About Hero Card */}
@@ -75,9 +140,143 @@ export const AboutPanel: React.FC = () => {
             </span>
           </div>
           <p className="text-[11.5px] text-[var(--dg-fg-sec)] mt-1.5 leading-relaxed">
-            基于 Rust + Tauri v2 + Win32 原生引擎打造的 Windows 10/11 macOS 风格桌面助手，集智能桌面格子、Core Audio 控制中心、剪贴板历史、Spotlight 搜索、AI 创意卡片与悬浮 Dock 于一体。
+            基于 Rust + Tauri v2 + Win32 原生引擎打造的 Windows 10/11 macOS 风格桌面助手，集智能桌面格子、Core Audio 控制中心、通讯消息动效提醒、剪贴板历史、Spotlight 搜索、AI 桌面宠物与灰度增量更新于一体。
           </p>
         </div>
+      </div>
+
+      {/* Native DownloadCenter Gray-Rollout Incremental Auto-Updater Card */}
+      <div
+        data-testid="gray-updater-card"
+        className="rounded-[14px] bg-[var(--dg-subtle)] border border-[var(--dg-divider)] p-4 flex flex-col gap-3"
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <CloudDownload className="w-4 h-4 text-[var(--dg-accent)]" />
+            <span className="font-bold text-[12.5px] text-[var(--dg-fg)]">
+              应用发布平台 · 灰度增量更新
+            </span>
+            {cohortInfo && (
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-[var(--dg-input-bg)] border border-[var(--dg-divider)] text-[var(--dg-fg-muted)]">
+                匿名灰度分组 #{cohortInfo.cohort}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <div className="flex gap-0.5 bg-[var(--dg-input-bg)] p-0.5 rounded-lg border border-[var(--dg-divider)]">
+              {(
+                [
+                  ["stable", "稳定版"],
+                  ["beta", "尝鲜版"],
+                ] as const
+              ).map(([ch, lb]) => (
+                <button
+                  key={ch}
+                  onClick={() => {
+                    updateSettings({ updateChannel: ch });
+                    handleCheckUpdates(ch);
+                  }}
+                  className={`px-2.5 py-0.5 rounded-md text-[10.5px] font-semibold cursor-pointer ${
+                    curChannel === ch
+                      ? "bg-[var(--dg-accent)] text-white"
+                      : "text-[var(--dg-fg-sec)] hover:text-[var(--dg-fg)]"
+                  }`}
+                >
+                  {lb}
+                </button>
+              ))}
+            </div>
+            <button
+              data-testid="check-updates-btn"
+              disabled={checking || updating}
+              onClick={() => handleCheckUpdates()}
+              className="px-3 py-1 rounded-lg bg-[var(--dg-accent)] text-white text-[11px] font-semibold hover:opacity-90 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+            >
+              {checking ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3 h-3" />
+              )}
+              检查更新
+            </button>
+          </div>
+        </div>
+
+        <div className="text-[11px] text-[var(--dg-fg-muted)] flex items-center justify-between gap-2">
+          <span>
+            更新源：https://www.clblog.online/dl（FastCDC 差异块增量下载 · SHA-256 校验 · 自动回滚）
+          </span>
+          <label className="flex items-center gap-1.5 shrink-0 cursor-pointer text-[var(--dg-fg-sec)]">
+            <input
+              type="checkbox"
+              checked={settings.autoCheckUpdates ?? true}
+              onChange={(e) => updateSettings({ autoCheckUpdates: e.target.checked })}
+              className="accent-[var(--dg-accent)]"
+            />
+            启动静默检查
+          </label>
+        </div>
+
+        {checkError && (
+          <div className="px-3 py-2 rounded-xl bg-rose-500/12 border border-rose-500/25 text-[11px] text-rose-500">
+            {checkError}
+          </div>
+        )}
+
+        {checkResult && (
+          <div className="p-3 rounded-xl bg-[var(--dg-input-bg)] border border-[var(--dg-divider)] flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold text-[12px]">
+                <CheckCircle2
+                  className={`w-4 h-4 ${
+                    checkResult.updateAvailable && checkResult.inRollout
+                      ? "text-[var(--dg-accent)]"
+                      : "text-[#34C759]"
+                  }`}
+                />
+                {checkResult.updateAvailable && checkResult.inRollout
+                  ? `发现灰度新版本 v${checkResult.latestVersion}（当前灰度放量 ${checkResult.rolloutPercent}%）`
+                  : `已是最新可用版本 v${checkResult.currentVersion}（远端 v${checkResult.latestVersion} · 放量 ${checkResult.rolloutPercent}%）`}
+              </div>
+              {checkResult.updateAvailable && checkResult.inRollout && (
+                <button
+                  disabled={updating}
+                  onClick={handleApplyUpdate}
+                  className="px-3 py-1 rounded-lg bg-[#34C759] hover:opacity-90 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  {updating
+                    ? "正在增量更新..."
+                    : checkResult.canSelfReplace
+                    ? "一键增量更新并重启"
+                    : "下载校验安装包升级"}
+                </button>
+              )}
+            </div>
+            {checkResult.notes && (
+              <div className="text-[11px] text-[var(--dg-fg-sec)] leading-relaxed">
+                {checkResult.notes}
+              </div>
+            )}
+          </div>
+        )}
+
+        {progress && (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex justify-between text-[10.5px] text-[var(--dg-fg-sec)] tabular">
+              <span>{progress.message}</span>
+              <span>
+                {pct}%（增量 {(progress.downloadedBytes / 1048576).toFixed(2)} MB · 复用{" "}
+                {(progress.reusedBytes / 1048576).toFixed(2)} MB）
+              </span>
+            </div>
+            <div className="h-1.5 rounded-full bg-[var(--dg-hover)] overflow-hidden">
+              <div
+                className="h-full bg-[var(--dg-accent)] transition-all duration-150"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Author & Contact Card */}

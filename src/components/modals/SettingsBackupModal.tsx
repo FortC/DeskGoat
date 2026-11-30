@@ -174,8 +174,8 @@ export const SettingsBackupModal: React.FC = () => {
     },
     {
       id: "about",
-      label: "关于与联系作者",
-      sub: "版本 · 主页 · 反馈",
+      label: "关于与灰度更新",
+      sub: "版本 · 灰度更新 · 联系",
       badgeBg: "bg-[#8E8E93]",
       icon: <Info className="w-3.5 h-3.5 text-white" />,
     },
@@ -883,6 +883,27 @@ export const SettingsBackupModal: React.FC = () => {
                       checked={settings.petEnabled ?? true}
                       onChange={(v) => updateSettings({ petEnabled: v })}
                     />
+                  </div>
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">
+                        通讯软件未读消息红点与跳动提醒
+                      </div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        原生任务栏阻断时，实时监听微信、新点、企微、QQ、飞书、钉钉等闪烁与通知，在 Dock 与顶部菜单栏弹出红点动效
+                      </div>
+                    </div>
+                    <button
+                      data-testid="demo-unread-btn"
+                      onClick={async () => {
+                        if (!isTauri()) return;
+                        await api.triggerDemoUnreadAlert("微信", "wechat", "", 0, 3);
+                        showToast("已在 Dock 与顶部菜单栏触发消息动效（点击红点即可消除）");
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-rose-500/12 hover:bg-[#FF3B30] text-[#FF3B30] hover:text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+                    >
+                      预览消息动效
+                    </button>
                   </div>
                   <div className="p-3.5 flex items-center justify-between gap-4">
                     <div>

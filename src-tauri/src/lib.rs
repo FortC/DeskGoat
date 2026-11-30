@@ -5,12 +5,14 @@ mod commands;
 mod db;
 mod hardware_control;
 mod icons;
+mod im_notify;
 mod media_protocol;
 mod models;
 mod monitor;
 mod search;
 mod state;
 mod tray_bridge;
+mod updater;
 mod watcher;
 mod win32_desktop;
 
@@ -171,6 +173,17 @@ pub fn run() {
             return;
         }
     }
+    // Fast-path lightweight atomic self-updater (--apply-update <parent_pid> <target_exe> <staged_exe>)
+    if args.len() >= 5 && args[1] == "--apply-update" {
+        if let Ok(parent_pid) = args[2].parse::<u32>() {
+            updater::run_self_replace_helper(
+                parent_pid,
+                std::path::Path::new(&args[3]),
+                std::path::Path::new(&args[4]),
+            );
+            return;
+        }
+    }
 
     // Lean WebView2 runtime defaults (disables unused Edge PDF/SmartScreen/telemetry subsystems
     // inside DeskGoat's embedded WebView2 to trim RAM without touching rendering quality!)
@@ -297,6 +310,13 @@ pub fn run() {
             commands::clear_pet_messages,
             commands::ai_generate_pet,
             commands::ai_pet_chat,
+            commands::list_unread_alerts,
+            commands::clear_app_unread,
+            commands::clear_all_unread_alerts,
+            commands::trigger_demo_unread_alert,
+            commands::get_update_cohort,
+            commands::check_for_updates,
+            commands::download_and_apply_update,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -378,9 +398,10 @@ pub fn run() {
             // 6. Setup System Tray
             let _ = setup_tray(app);
 
-            // 7. Start Native Desktop FS Watcher, Clipboard History Listener, Telemetry Monitor, and Indexer
+            // 7. Start Native Desktop FS Watcher, Clipboard History Listener, Shell Flash IM Listener, Telemetry Monitor, and Indexer
             watcher::start_desktop_watcher(handle.clone());
             clipboard::start_clipboard_listener(handle.clone());
+            im_notify::start_shell_flash_listener();
             monitor::start_telemetry_monitor(handle.clone());
             {
                 let idx_handle = handle.clone();

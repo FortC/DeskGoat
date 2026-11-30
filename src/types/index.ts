@@ -49,6 +49,8 @@ export interface AppSettings {
   petX?: number;
   petY?: number;
   petScale?: number;
+  updateChannel?: "stable" | "beta" | string;
+  autoCheckUpdates?: boolean;
   wallpaper: WallpaperConfig;
   ai: AiProviderConfig;
 }
@@ -256,6 +258,54 @@ export interface RunningWindowItem {
   iconUrl: string | null;
   isActive: boolean;
   isMinimized: boolean;
+  hasUnread?: boolean;
+  unreadCount?: number;
+  isFlashing?: boolean;
+}
+
+export interface AppUnreadAlert {
+  appKey: string;
+  appName: string;
+  exePath: string;
+  hwnd: number;
+  pid: number;
+  iconUrl: string | null;
+  unreadCount: number;
+  isFlashing: boolean;
+  source: string;
+  updatedAt: number;
+}
+
+export interface UpdateCohortInfo {
+  version: string;
+  cohort: number;
+  channel: string;
+  canSelfReplace: boolean;
+  serverUrl: string;
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  channel: string;
+  cohort: number;
+  rolloutPercent: number;
+  inRollout: boolean;
+  updateAvailable: boolean;
+  notes: string;
+  installerUrl: string;
+  canSelfReplace: boolean;
+  checkedAt: number;
+}
+
+export interface UpdateProgressEvent {
+  stage: string;
+  doneChunks: number;
+  totalChunks: number;
+  downloadedBytes: number;
+  reusedBytes: number;
+  totalBytes: number;
+  message: string;
 }
 
 export interface ClipboardItem {

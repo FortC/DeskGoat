@@ -201,6 +201,31 @@ impl Database {
         Ok(())
     }
 
+    pub fn get_or_create_update_client_id(&self) -> String {
+        let row: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value_json FROM kv_settings WHERE key = 'update_client_id'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap_or(None);
+        if let Some(existing) = row {
+            let clean = existing.trim().trim_matches('"').to_string();
+            if !clean.is_empty() {
+                return clean;
+            }
+        }
+        let fresh = uuid::Uuid::new_v4().to_string();
+        let _ = self.conn.execute(
+            "INSERT INTO kv_settings (key, value_json) VALUES ('update_client_id', ?1)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+            params![fresh],
+        );
+        fresh
+    }
+
     pub fn load_widgets(&self) -> Vec<WidgetRecord> {
         let mut stmt = match self.conn.prepare(
             "SELECT id, widget_type, title, x, y, w, h, z_index, collapsed, locked, visible, config_json

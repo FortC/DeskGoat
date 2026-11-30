@@ -10,6 +10,7 @@ import type {
   AiPetDraft,
   AiPetGenerateRequest,
   AppSettings,
+  AppUnreadAlert,
   AudioState,
   BackupSnapshotInfo,
   CalendarEvent,
@@ -27,6 +28,8 @@ import type {
   SystemTelemetry,
   SystemTrayApp,
   TodoItem,
+  UpdateCheckResult,
+  UpdateCohortInfo,
   WidgetRecord,
   WindowsAccountInfo,
 } from "../types";
@@ -131,6 +134,22 @@ export const api = {
   aiGeneratePet: (request: AiPetGenerateRequest) =>
     invoke<AiPetDraft>("ai_generate_pet", { request }),
   aiPetChat: (request: PetChatRequest) => invoke<string>("ai_pet_chat", { request }),
+  listUnreadAlerts: () => invoke<AppUnreadAlert[]>("list_unread_alerts"),
+  clearAppUnread: (appKey?: string | null, hwnd?: number | null) =>
+    invoke<void>("clear_app_unread", { appKey: appKey ?? null, hwnd: hwnd ?? null }),
+  clearAllUnreadAlerts: () => invoke<void>("clear_all_unread_alerts"),
+  triggerDemoUnreadAlert: (
+    appName: string,
+    appKey: string,
+    exePath: string,
+    hwnd: number,
+    count: number
+  ) => invoke<void>("trigger_demo_unread_alert", { appName, appKey, exePath, hwnd, count }),
+  getUpdateCohort: () => invoke<UpdateCohortInfo>("get_update_cohort"),
+  checkForUpdates: (channel?: string | null) =>
+    invoke<UpdateCheckResult>("check_for_updates", { channel: channel ?? null }),
+  downloadAndApplyUpdate: (channel?: string | null) =>
+    invoke<string>("download_and_apply_update", { channel: channel ?? null }),
 
   pickFile: async (options: {
     title?: string;

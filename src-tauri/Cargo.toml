@@ -1,6 +1,6 @@
 [package]
 name = "deskgoat"
-version = "1.1.0"
+version = "1.2.0"
 description = "DeskGoat — Ultra-fast Rust Desktop Assistant for Windows 10/11"
 authors = ["Caoyuhao <1245507952@qq.com>"]
 license = "MIT"
@@ -37,6 +37,7 @@ base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png"] }
 walkdir = "2"
 urlencoding = "2"
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"

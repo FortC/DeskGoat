@@ -5,6 +5,17 @@ All notable changes to **DeskGoat** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/).
 
+## [1.2.0] - 2026-11-30
+
+### Added
+- **通讯软件实时未读消息动效提醒（微信 / 新点即时通讯 / 企业微信 / QQ / 飞书 / 钉钉 / Slack / Teams / Foxmail 等）**：
+  - 全原生 Rust 多信号零空闲 CPU 监听引擎：融合 Win32 `RegisterShellHookWindow`（捕获后台窗口 `HSHELL_FLASH` 任务栏闪烁事件，激活即自动消除）、通讯窗口标题未读数解析（支持 `(3)`、`（12）`、`[5条]`、`N条新消息` 等格式）以及 Windows 通知库 `wpndatabase.db` 只读增量变更监听（基于文件 mtime 门控，空闲 0% CPU）。
+  - **Dock 栏 & 顶部菜单栏双通道动效**：收到新消息时，对应应用图标立即展示苹果风红色数字角标 + 脉冲扩散光环 + 柔和弹跳动效（无未读时 0% GPU 零重绘）；即使通讯软件最小化到系统托盘且未固定到 Dock，也会在 Dock 与顶部菜单栏实时弹出红点提醒胶囊，点击即可直达窗口并清除未读。
+- **自建应用发布平台（DownloadCenter）原生灰度增量自动更新**：
+  - 完整接入 `https://www.clblog.online/dl` 的 `stable` / `beta` 灰度更新通道：本地 SQLite 持久化生成匿名随机 UUID 并派生固定灰度分组 `0–99`（零 PII 上报），支持服务端在线动态调节 `0%–100%` 灰度放量。
+  - 原生 Rust FastCDC 差异块增量下载器：仅下载缺失的 SHA-256 差异块、逐块与完整文件双重 SHA-256 校验、自动原子热替换并带 `.bak` 失败回滚（若安装于管理员权限目录则自动降级拉起 SHA-256 校验后的官方 NSIS 安装包）。
+  - 在「系统偏好设置 → 关于与灰度更新」中集成匿名灰度分组显示、通道切换、启动静默检查开关、一键检查更新与实时增量下载进度条，命中灰度放量时在顶部菜单栏展示轻量化 `vX.Y.Z` 提示胶囊。
+
 ## [1.1.0] - 2026-11-30
 
 ### Added

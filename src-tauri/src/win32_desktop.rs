@@ -1078,6 +1078,9 @@ mod win_impl {
                     icon_url,
                     is_active,
                     is_minimized,
+                    has_unread: false,
+                    unread_count: 0,
+                    is_flashing: false,
                 });
                 if results.len() >= 12 {
                     break;

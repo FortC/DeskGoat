@@ -75,6 +75,7 @@ fn default_elevation() -> f32 { 1.0 }
 fn default_pet_id() -> String { "pet-goaty".to_string() }
 fn default_neg_one() -> f64 { -1.0 }
 fn default_pet_scale() -> f32 { 1.0 }
+fn default_update_channel() -> String { "stable".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -151,6 +152,12 @@ pub struct AppSettings {
     /// Pet display scale (0.75 - 1.35)
     #[serde(default = "default_pet_scale")]
     pub pet_scale: f32,
+    /// Gray-rollout update channel: "stable" | "beta"
+    #[serde(default = "default_update_channel")]
+    pub update_channel: String,
+    /// Silently check for gray-rollout updates shortly after startup
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
     pub wallpaper: WallpaperConfig,
     pub ai: AiProviderConfig,
 }
@@ -187,6 +194,8 @@ impl Default for AppSettings {
             pet_x: -1.0,
             pet_y: -1.0,
             pet_scale: 1.0,
+            update_channel: default_update_channel(),
+            auto_check_updates: true,
             wallpaper: WallpaperConfig::default(),
             ai: AiProviderConfig::default(),
         }
@@ -457,6 +466,43 @@ pub struct RunningWindowItem {
     pub icon_url: Option<String>,
     pub is_active: bool,
     pub is_minimized: bool,
+    #[serde(default)]
+    pub has_unread: bool,
+    #[serde(default)]
+    pub unread_count: u32,
+    #[serde(default)]
+    pub is_flashing: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUnreadAlert {
+    pub app_key: String,
+    pub app_name: String,
+    pub exe_path: String,
+    pub hwnd: isize,
+    pub pid: u32,
+    pub icon_url: Option<String>,
+    pub unread_count: u32,
+    pub is_flashing: bool,
+    pub source: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheckResult {
+    pub current_version: String,
+    pub latest_version: String,
+    pub channel: String,
+    pub cohort: u8,
+    pub rollout_percent: u8,
+    pub in_rollout: bool,
+    pub update_available: bool,
+    pub notes: String,
+    pub installer_url: String,
+    pub can_self_replace: bool,
+    pub checked_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

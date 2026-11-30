@@ -627,6 +627,7 @@ pub fn list_system_tray_apps() -> Vec<crate::tray_bridge::SystemTrayApp> {
 
 #[tauri::command]
 pub fn activate_system_tray_app(pid: u32, exe_path: String) -> Result<(), String> {
+    crate::im_notify::clear_unread_for_key_or_hwnd(Some(&exe_path), None);
     crate::tray_bridge::activate_tray_app(pid, &exe_path)
 }
 
@@ -637,12 +638,83 @@ pub fn trigger_windows_system_panel(panel: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn list_running_windows() -> Vec<crate::models::RunningWindowItem> {
-    win32_desktop::list_running_windows()
+    let mut list = win32_desktop::list_running_windows();
+    let _ = crate::im_notify::enrich_windows_and_collect_alerts(&mut list);
+    list
 }
 
 #[tauri::command]
-pub fn toggle_running_window(hwnd: isize) {
+pub fn toggle_running_window(app: AppHandle, hwnd: isize) {
+    crate::im_notify::clear_unread_for_key_or_hwnd(None, Some(hwnd));
     win32_desktop::toggle_window_by_hwnd(hwnd);
+    let alerts = crate::im_notify::current_unread_alerts();
+    let _ = app.emit("im-unread-updated", &alerts);
+}
+
+#[tauri::command]
+pub fn list_unread_alerts() -> Vec<crate::models::AppUnreadAlert> {
+    crate::im_notify::current_unread_alerts()
+}
+
+#[tauri::command]
+pub fn clear_app_unread(app: AppHandle, app_key: Option<String>, hwnd: Option<isize>) {
+    crate::im_notify::clear_unread_for_key_or_hwnd(app_key.as_deref(), hwnd);
+    let alerts = crate::im_notify::current_unread_alerts();
+    let _ = app.emit("im-unread-updated", &alerts);
+}
+
+#[tauri::command]
+pub fn clear_all_unread_alerts(app: AppHandle) {
+    crate::im_notify::clear_all_unread();
+    let _ = app.emit("im-unread-updated", Vec::<crate::models::AppUnreadAlert>::new());
+}
+
+#[tauri::command]
+pub fn trigger_demo_unread_alert(
+    app: AppHandle,
+    app_name: String,
+    app_key: String,
+    exe_path: String,
+    hwnd: isize,
+    count: u32,
+) {
+    crate::im_notify::trigger_demo_unread(&app_name, &app_key, &exe_path, hwnd, count);
+    let alerts = crate::im_notify::current_unread_alerts();
+    let _ = app.emit("im-unread-updated", &alerts);
+    let mut wins = win32_desktop::list_running_windows();
+    let _ = crate::im_notify::enrich_windows_and_collect_alerts(&mut wins);
+    if let Some(dock_win) = app.get_webview_window("dock") {
+        let _ = dock_win.emit("dock-running-apps", &wins);
+    }
+}
+
+#[tauri::command]
+pub fn get_update_cohort(app: AppHandle) -> serde_json::Value {
+    let (_cid, cohort) = crate::updater::get_or_create_cohort(&app);
+    let channel = app.state::<AppState>().settings.read().update_channel.clone();
+    serde_json::json!({
+        "version": crate::updater::current_app_version(),
+        "cohort": cohort,
+        "channel": channel,
+        "canSelfReplace": crate::updater::can_self_replace_exe(),
+        "serverUrl": crate::updater::RELEASE_BASE_URL,
+    })
+}
+
+#[tauri::command]
+pub async fn check_for_updates(
+    app: AppHandle,
+    channel: Option<String>,
+) -> Result<crate::models::UpdateCheckResult, String> {
+    crate::updater::check_for_updates(&app, channel).await
+}
+
+#[tauri::command]
+pub async fn download_and_apply_update(
+    app: AppHandle,
+    channel: Option<String>,
+) -> Result<String, String> {
+    crate::updater::download_and_apply_update(&app, channel).await
 }
 
 #[tauri::command]

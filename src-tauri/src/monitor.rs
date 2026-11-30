@@ -8,7 +8,7 @@
 //! 2. 1600ms incremental `sysinfo` hardware telemetry + fullscreen/battery auto-pause for
 //!    0% GPU overhead while working or gaming.
 
-use crate::models::{RunningWindowItem, SystemTelemetry};
+use crate::models::{AppUnreadAlert, RunningWindowItem, SystemTelemetry};
 use crate::state::AppState;
 use crate::win32_desktop::{
     check_tray_peek_auto_rehide, detect_occlusion_and_power, enforce_taskbar_block_if_active,
@@ -30,6 +30,7 @@ pub fn start_telemetry_monitor(app: AppHandle) {
             let mut leave_ticks: u8 = 0;
             let mut win_poll_tick: u32 = 0;
             let mut last_running: Vec<RunningWindowItem> = Vec::new();
+            let mut last_alerts: Vec<AppUnreadAlert> = Vec::new();
 
             // Give startup ~600ms to finish initial window placement
             std::thread::sleep(Duration::from_millis(600));
@@ -108,15 +109,21 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                     }
                 }
 
-                // Refresh live running Windows apps for the Dock every ~840ms ONLY when Dock is visible
-                // and emit ONLY on diff (0 IPC traffic at idle!)
-                if dock_shown && win_poll_tick % 7 == 1 {
-                    let current = list_running_windows();
+                // Refresh live running Windows apps & IM unread notifications (840ms when Dock shown,
+                // 1680ms when Dock hidden so MenuBar unread pill stays live) — emits ONLY on diff (0 IPC at idle!)
+                let poll_im = (dock_shown && win_poll_tick % 7 == 1) || (win_poll_tick % 14 == 1);
+                if poll_im {
+                    let mut current = list_running_windows();
+                    let alerts = crate::im_notify::enrich_windows_and_collect_alerts(&mut current);
                     if current != last_running {
                         last_running = current.clone();
                         if let Some(dock_win) = dock_app.get_webview_window("dock") {
                             let _ = dock_win.emit("dock-running-apps", &current);
                         }
+                    }
+                    if alerts != last_alerts {
+                        last_alerts = alerts.clone();
+                        let _ = dock_app.emit("im-unread-updated", &alerts);
                     }
                 }
 

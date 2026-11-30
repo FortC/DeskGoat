@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   ArrowLeft,
   ArrowRight,
+  BellOff,
   Bot,
   ChevronUp,
   Cpu,
@@ -14,6 +15,7 @@ import {
   HardDrive,
   LayoutGrid,
   LogOut,
+  MessageCircle,
   Minus,
   Monitor,
   Pin,
@@ -28,6 +30,7 @@ import {
 import { api, isTauri } from "../../lib/tauri";
 import type {
   AppSettings,
+  AppUnreadAlert,
   DockItem,
   RunningWindowItem,
   SystemSpecialIcons,
@@ -48,9 +51,64 @@ function normBaseName(p: string): string {
   return leaf.replace(/\.(exe|lnk)$/i, "").toLowerCase();
 }
 
+function matchesAlertToApp(
+  alert: AppUnreadAlert,
+  targetOrExe: string,
+  name: string,
+  hwnd?: number
+): boolean {
+  if (hwnd && alert.hwnd && alert.hwnd === hwnd) return true;
+  const aKey = alert.appKey.toLowerCase();
+  const aExe = normBaseName(alert.exePath || "");
+  const aName = alert.appName.toLowerCase();
+  const bExe = normBaseName(targetOrExe || "");
+  const bName = name.toLowerCase();
+  if (aKey && bExe && (aKey === bExe || bExe.includes(aKey) || aKey.includes(bExe))) return true;
+  if (aExe && bExe && aExe === bExe) return true;
+  if (aName && bName && (aName === bName || bName.includes(aName) || aName.includes(bName)))
+    return true;
+  // Common Chinese / English IM aliases (WeChat / 微信, Epoint / 新点, WXWork / 企业微信, QQ)
+  if (
+    (aKey.includes("wechat") || aKey.includes("weixin")) &&
+    (bName.includes("微信") || bExe.includes("wechat") || bExe.includes("weixin"))
+  ) {
+    return true;
+  }
+  if (
+    (aKey.includes("epoint") || aName.includes("新点")) &&
+    (bName.includes("新点") || bExe.includes("epoint") || bName.includes("协同通"))
+  ) {
+    return true;
+  }
+  if (
+    (aKey.includes("wxwork") || aName.includes("企业微信")) &&
+    (bName.includes("企业微信") || bExe.includes("wxwork"))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+const UnreadBadge: React.FC<{ count: number }> = ({ count }) => (
+  <span
+    data-testid="dock-unread-badge"
+    className="pointer-events-none absolute -top-1 -right-1 z-20 flex items-center justify-center"
+  >
+    <span className="absolute inset-0 rounded-full bg-[#FF3B30]/75 dg-unread-sonar" />
+    {count > 0 ? (
+      <span className="relative min-w-[17px] h-[17px] px-1 rounded-full bg-[#FF3B30] text-white text-[9.5px] font-bold leading-none flex items-center justify-center shadow-[0_2px_6px_rgba(255,59,48,0.55)] ring-[1.5px] ring-white/95 tabular">
+        {count > 99 ? "99+" : count}
+      </span>
+    ) : (
+      <span className="relative w-3 h-3 rounded-full bg-[#FF3B30] shadow-[0_2px_6px_rgba(255,59,48,0.6)] ring-[1.5px] ring-white/95" />
+    )}
+  </span>
+);
+
 export const DockApp: React.FC = () => {
   const [dockItems, setDockItems] = useState<DockItem[]>([]);
   const [runningWindows, setRunningWindows] = useState<RunningWindowItem[]>([]);
+  const [unreadAlerts, setUnreadAlerts] = useState<AppUnreadAlert[]>([]);
   const [specialIcons, setSpecialIcons] = useState<SystemSpecialIcons>({
     thisPc: null,
     recycleBin: null,
@@ -74,6 +132,7 @@ export const DockApp: React.FC = () => {
     });
     api.getSystemSpecialIcons().then((ic) => setSpecialIcons(ic)).catch(() => {});
     api.listRunningWindows().then((rw) => setRunningWindows(rw)).catch(() => {});
+    api.listUnreadAlerts().then((al) => setUnreadAlerts(al)).catch(() => {});
     api.getSystemTelemetry().then((t) => setTelemetry(t));
 
     const unsubs: (() => void)[] = [];
@@ -83,6 +142,11 @@ export const DockApp: React.FC = () => {
       );
       unsubs.push(
         await api.onEvent<RunningWindowItem[]>("dock-running-apps", (rw) => setRunningWindows(rw))
+      );
+      unsubs.push(
+        await api.onEvent<AppUnreadAlert[]>("im-unread-updated", (alerts) =>
+          setUnreadAlerts(alerts)
+        )
       );
       unsubs.push(
         await api.onEvent<AppSettings>("settings-updated", (s) => {
@@ -153,30 +217,88 @@ export const DockApp: React.FC = () => {
 
   // Match running windows against pinned Dock apps so running pinned apps show a live Apple Blue dot
   // and unpinned running apps appear in their own macOS "Running Applications" section!
-  const { pinnedRunningMap, extraRunning } = useMemo(() => {
-    const map = new Map<string, RunningWindowItem>();
-    const matchedHwnds = new Set<number>();
+  // Also match unread IM alerts against pinned apps, running apps, or tray-minimized apps!
+  const { pinnedRunningMap, pinnedUnreadMap, extraRunning, extraUnreadMap, trayOnlyUnreads } =
+    useMemo(() => {
+      const map = new Map<string, RunningWindowItem>();
+      const pinnedUnread = new Map<string, AppUnreadAlert>();
+      const matchedHwnds = new Set<number>();
+      const matchedAlertKeys = new Set<string>();
 
-    for (const item of dockItems) {
-      const targetKey = normBaseName(item.target);
-      const nameKey = item.name.toLowerCase();
-      const match = runningWindows.find((rw) => {
-        const rwKey = normBaseName(rw.exePath);
-        return (
-          rwKey === targetKey ||
-          rw.appName.toLowerCase() === nameKey ||
-          (nameKey.length >= 3 && rwKey.includes(nameKey))
+      for (const item of dockItems) {
+        const targetKey = normBaseName(item.target);
+        const nameKey = item.name.toLowerCase();
+        const match = runningWindows.find((rw) => {
+          const rwKey = normBaseName(rw.exePath);
+          return (
+            rwKey === targetKey ||
+            rw.appName.toLowerCase() === nameKey ||
+            (nameKey.length >= 3 && rwKey.includes(nameKey))
+          );
+        });
+        if (match) {
+          map.set(item.id, match);
+          matchedHwnds.add(match.hwnd);
+        }
+        const alertMatch = unreadAlerts.find((al) =>
+          matchesAlertToApp(al, item.target, item.name, match?.hwnd)
         );
-      });
-      if (match) {
-        map.set(item.id, match);
-        matchedHwnds.add(match.hwnd);
+        if (alertMatch) {
+          pinnedUnread.set(item.id, alertMatch);
+          matchedAlertKeys.add(alertMatch.appKey);
+        } else if (match?.hasUnread) {
+          pinnedUnread.set(item.id, {
+            appKey: normBaseName(match.exePath) || item.id,
+            appName: item.name,
+            exePath: match.exePath,
+            hwnd: match.hwnd,
+            pid: match.pid,
+            iconUrl: match.iconUrl ?? item.iconUrl,
+            unreadCount: match.unreadCount || 0,
+            isFlashing: Boolean(match.isFlashing),
+            source: "window",
+            updatedAt: 0,
+          });
+        }
       }
-    }
 
-    const extra = runningWindows.filter((rw) => !matchedHwnds.has(rw.hwnd)).slice(0, 6);
-    return { pinnedRunningMap: map, extraRunning: extra };
-  }, [dockItems, runningWindows]);
+      const extra = runningWindows.filter((rw) => !matchedHwnds.has(rw.hwnd)).slice(0, 6);
+      const extraUnread = new Map<number, AppUnreadAlert>();
+      for (const rw of extra) {
+        const alertMatch = unreadAlerts.find((al) =>
+          matchesAlertToApp(al, rw.exePath, rw.appName, rw.hwnd)
+        );
+        if (alertMatch) {
+          extraUnread.set(rw.hwnd, alertMatch);
+          matchedAlertKeys.add(alertMatch.appKey);
+        } else if (rw.hasUnread) {
+          extraUnread.set(rw.hwnd, {
+            appKey: normBaseName(rw.exePath),
+            appName: rw.appName,
+            exePath: rw.exePath,
+            hwnd: rw.hwnd,
+            pid: rw.pid,
+            iconUrl: rw.iconUrl,
+            unreadCount: rw.unreadCount || 0,
+            isFlashing: Boolean(rw.isFlashing),
+            source: "window",
+            updatedAt: 0,
+          });
+        }
+      }
+
+      const trayUnreads = unreadAlerts
+        .filter((al) => !matchedAlertKeys.has(al.appKey))
+        .slice(0, 4);
+
+      return {
+        pinnedRunningMap: map,
+        pinnedUnreadMap: pinnedUnread,
+        extraRunning: extra,
+        extraUnreadMap: extraUnread,
+        trayOnlyUnreads: trayUnreads,
+      };
+    }, [dockItems, runningWindows, unreadAlerts]);
 
   const coreActions: CoreAction[] = [
     {
@@ -348,7 +470,10 @@ export const DockApp: React.FC = () => {
   const pcScale = getScale(0);
   const pcLift = getLift(0);
   const runningStartIdx = dockItems.length + 2;
-  const coreStartIdx = runningStartIdx + extraRunning.length + (extraRunning.length > 0 ? 1 : 0);
+  const trayUnreadStartIdx = runningStartIdx + extraRunning.length;
+  const hasRunningOrTray = extraRunning.length > 0 || trayOnlyUnreads.length > 0;
+  const coreStartIdx =
+    trayUnreadStartIdx + trayOnlyUnreads.length + (hasRunningOrTray ? 1 : 0);
 
   return (
     <div
@@ -402,52 +527,78 @@ export const DockApp: React.FC = () => {
           <span className="mt-1 w-1.5 h-1 rounded-full bg-[var(--dg-accent)]" />
         </div>
 
-        {/* Pinned Windows Applications — crisp 128x128 Retina icons + live running indicator! */}
+        {/* Pinned Windows Applications — crisp 128x128 Retina icons + live running & unread indicator! */}
         {dockItems.map((item, idx) => {
           const slot = idx + 1;
           const scale = getScale(slot);
           const lift = getLift(slot);
           const running = pinnedRunningMap.get(item.id);
+          const unread = pinnedUnreadMap.get(item.id);
+          const tooltipText = unread
+            ? `${item.name} · ${
+                unread.unreadCount > 0 ? `有 ${unread.unreadCount} 条新消息` : "收到新消息"
+              }`
+            : running
+            ? `${item.name} · 运行中`
+            : item.name;
           return (
             <div key={item.id} className="relative flex flex-col items-center">
               {hoverIdx === slot && (
-                <div className="absolute -top-9 px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[220px] truncate">
-                  {running ? `${item.name} · 运行中` : item.name}
+                <div className="absolute -top-9 px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[240px] truncate">
+                  {tooltipText}
                 </div>
               )}
-              <button
-                onMouseEnter={() => setHoverIdx(slot)}
-                onClick={() =>
-                  running ? api.toggleRunningWindow(running.hwnd) : api.launchTarget(item.target)
-                }
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setPcMenuX(null);
-                  setCtxWin(null);
-                  setCtxItem({ item, idx, x: e.clientX });
-                }}
+              <div
                 style={{
                   transform: `translate3d(0, ${lift}px, 0) scale(${scale})`,
                   transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                 }}
-                className="w-10 h-10 rounded-[11px] flex items-center justify-center cursor-pointer will-change-transform"
+                className="relative will-change-transform"
               >
-                {item.iconUrl ? (
-                  <img
-                    src={item.iconUrl}
-                    alt={item.name}
-                    draggable={false}
-                    className="w-9 h-9 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]"
-                  />
-                ) : item.itemType === "url" ? (
-                  <Globe className="w-7 h-7 text-[var(--dg-accent)]" />
-                ) : (
-                  <LayoutGrid className="w-7 h-7 text-[var(--dg-fg-sec)]" />
-                )}
-              </button>
+                <button
+                  onMouseEnter={() => setHoverIdx(slot)}
+                  onClick={() => {
+                    if (unread) {
+                      api.clearAppUnread(unread.appKey, running?.hwnd ?? (unread.hwnd || undefined));
+                    }
+                    if (running) {
+                      api.toggleRunningWindow(running.hwnd);
+                    } else if (unread && unread.pid > 0) {
+                      api.activateSystemTrayApp(unread.pid, unread.exePath || item.target);
+                    } else {
+                      api.launchTarget(item.target);
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setPcMenuX(null);
+                    setCtxWin(null);
+                    setCtxItem({ item, idx, x: e.clientX });
+                  }}
+                  className={`relative w-10 h-10 rounded-[11px] flex items-center justify-center cursor-pointer ${
+                    unread ? "dg-unread-bounce" : ""
+                  }`}
+                >
+                  {item.iconUrl ? (
+                    <img
+                      src={item.iconUrl}
+                      alt={item.name}
+                      draggable={false}
+                      className="w-9 h-9 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]"
+                    />
+                  ) : item.itemType === "url" ? (
+                    <Globe className="w-7 h-7 text-[var(--dg-accent)]" />
+                  ) : (
+                    <LayoutGrid className="w-7 h-7 text-[var(--dg-fg-sec)]" />
+                  )}
+                  {unread && <UnreadBadge count={unread.unreadCount} />}
+                </button>
+              </div>
               <span
                 className={`mt-1 h-1 rounded-full transition-all ${
-                  running?.isActive
+                  unread
+                    ? "w-2.5 bg-[#FF3B30] shadow-[0_0_6px_rgba(255,59,48,0.8)]"
+                    : running?.isActive
                     ? "w-3 bg-[var(--dg-accent)]"
                     : running
                     ? "w-1.5 bg-[var(--dg-fg)]"
@@ -470,54 +621,133 @@ export const DockApp: React.FC = () => {
           <Plus className="w-3.5 h-3.5" />
         </button>
 
-        {/* Live Running Windows Applications (true macOS Dock taskbar replacement!) */}
-        {extraRunning.length > 0 && (
+        {/* Live Running Windows Applications & Unread Tray IM Apps (true macOS Dock taskbar replacement!) */}
+        {hasRunningOrTray && (
           <>
             <div className="w-[1px] h-9 bg-[var(--dg-divider)] mx-0.5 mb-1.5" />
             {extraRunning.map((rw, idx) => {
               const slot = runningStartIdx + idx;
               const scale = getScale(slot);
               const lift = getLift(slot);
+              const unread = extraUnreadMap.get(rw.hwnd);
               return (
                 <div key={rw.hwnd} className="relative flex flex-col items-center">
                   {hoverIdx === slot && (
-                    <div className="absolute -top-9 px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[240px] truncate">
-                      {rw.title}
+                    <div className="absolute -top-9 px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[260px] truncate">
+                      {unread
+                        ? `${rw.appName} · ${
+                            unread.unreadCount > 0
+                              ? `有 ${unread.unreadCount} 条新消息`
+                              : "收到新消息"
+                          }`
+                        : rw.title}
                     </div>
                   )}
-                  <button
-                    onMouseEnter={() => setHoverIdx(slot)}
-                    onClick={() => api.toggleRunningWindow(rw.hwnd)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setPcMenuX(null);
-                      setCtxItem(null);
-                      setCtxWin({ win: rw, x: e.clientX });
-                    }}
+                  <div
                     style={{
                       transform: `translate3d(0, ${lift}px, 0) scale(${scale})`,
                       transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                     }}
-                    className={`w-10 h-10 rounded-[11px] flex items-center justify-center cursor-pointer will-change-transform ${
-                      rw.isMinimized ? "opacity-65" : "opacity-100"
-                    }`}
+                    className="relative will-change-transform"
                   >
-                    {rw.iconUrl ? (
-                      <img
-                        src={rw.iconUrl}
-                        alt={rw.appName}
-                        draggable={false}
-                        className="w-9 h-9 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]"
-                      />
-                    ) : (
-                      <LayoutGrid className="w-7 h-7 text-[var(--dg-fg-sec)]" />
-                    )}
-                  </button>
+                    <button
+                      onMouseEnter={() => setHoverIdx(slot)}
+                      onClick={() => {
+                        if (unread) api.clearAppUnread(unread.appKey, rw.hwnd);
+                        api.toggleRunningWindow(rw.hwnd);
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setPcMenuX(null);
+                        setCtxItem(null);
+                        setCtxWin({ win: rw, x: e.clientX });
+                      }}
+                      className={`relative w-10 h-10 rounded-[11px] flex items-center justify-center cursor-pointer ${
+                        unread ? "dg-unread-bounce" : ""
+                      } ${rw.isMinimized && !unread ? "opacity-65" : "opacity-100"}`}
+                    >
+                      {rw.iconUrl ? (
+                        <img
+                          src={rw.iconUrl}
+                          alt={rw.appName}
+                          draggable={false}
+                          className="w-9 h-9 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]"
+                        />
+                      ) : (
+                        <LayoutGrid className="w-7 h-7 text-[var(--dg-fg-sec)]" />
+                      )}
+                      {unread && <UnreadBadge count={unread.unreadCount} />}
+                    </button>
+                  </div>
                   <span
                     className={`mt-1 h-1 rounded-full transition-all ${
-                      rw.isActive ? "w-3 bg-[var(--dg-accent)]" : "w-1.5 bg-[var(--dg-fg)]/75"
+                      unread
+                        ? "w-2.5 bg-[#FF3B30] shadow-[0_0_6px_rgba(255,59,48,0.8)]"
+                        : rw.isActive
+                        ? "w-3 bg-[var(--dg-accent)]"
+                        : "w-1.5 bg-[var(--dg-fg)]/75"
                     }`}
                   />
+                </div>
+              );
+            })}
+
+            {/* Tray-minimized IM apps that just received new messages */}
+            {trayOnlyUnreads.map((al, idx) => {
+              const slot = trayUnreadStartIdx + idx;
+              const scale = getScale(slot);
+              const lift = getLift(slot);
+              return (
+                <div
+                  key={`unread-${al.appKey}`}
+                  data-testid="dock-tray-unread-item"
+                  className="relative flex flex-col items-center"
+                >
+                  {hoverIdx === slot && (
+                    <div className="absolute -top-9 px-2.5 py-1 rounded-lg dg-pill-glass text-[11px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[240px] truncate">
+                      {al.appName} ·{" "}
+                      {al.unreadCount > 0 ? `有 ${al.unreadCount} 条新消息` : "收到新消息"}（右键可消除）
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      transform: `translate3d(0, ${lift}px, 0) scale(${scale})`,
+                      transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+                    }}
+                    className="relative will-change-transform"
+                  >
+                    <button
+                      onMouseEnter={() => setHoverIdx(slot)}
+                      onClick={() => {
+                        api.clearAppUnread(al.appKey, al.hwnd || undefined);
+                        if (al.hwnd) {
+                          api.toggleRunningWindow(al.hwnd);
+                        } else if (al.pid > 0 || al.exePath) {
+                          api.activateSystemTrayApp(al.pid, al.exePath);
+                        }
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        api.clearAppUnread(al.appKey, al.hwnd || undefined);
+                      }}
+                      className="relative w-10 h-10 rounded-[11px] flex items-center justify-center cursor-pointer dg-unread-bounce"
+                    >
+                      {al.iconUrl ? (
+                        <img
+                          src={al.iconUrl}
+                          alt={al.appName}
+                          draggable={false}
+                          className="w-9 h-9 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-[10px] bg-gradient-to-b from-[#34C759] to-[#248A3D] flex items-center justify-center shadow-md">
+                          <MessageCircle className="w-5 h-5 text-white" />
+                        </div>
+                      )}
+                      <UnreadBadge count={al.unreadCount} />
+                    </button>
+                  </div>
+                  <span className="mt-1 w-2.5 h-1 rounded-full bg-[#FF3B30] shadow-[0_0_6px_rgba(255,59,48,0.8)]" />
                 </div>
               );
             })}
@@ -584,6 +814,18 @@ export const DockApp: React.FC = () => {
           >
             <ExternalLink className="w-3.5 h-3.5" /> 打开「{ctxItem.item.name}」
           </button>
+          {pinnedUnreadMap.get(ctxItem.item.id) && (
+            <button
+              onClick={() => {
+                const u = pinnedUnreadMap.get(ctxItem.item.id);
+                if (u) api.clearAppUnread(u.appKey, u.hwnd || undefined);
+                setCtxItem(null);
+              }}
+              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#FF3B30] hover:text-white text-[#FF3B30] text-left cursor-pointer"
+            >
+              <BellOff className="w-3.5 h-3.5" /> 清除未读提醒
+            </button>
+          )}
           {ctxItem.item.itemType !== "url" && (
             <button
               onClick={() => {
@@ -651,6 +893,18 @@ export const DockApp: React.FC = () => {
           >
             <Pin className="w-3.5 h-3.5" /> 固定到 Dock 栏
           </button>
+          {extraUnreadMap.get(ctxWin.win.hwnd) && (
+            <button
+              onClick={() => {
+                const u = extraUnreadMap.get(ctxWin.win.hwnd);
+                if (u) api.clearAppUnread(u.appKey, ctxWin.win.hwnd);
+                setCtxWin(null);
+              }}
+              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#FF3B30] hover:text-white text-[#FF3B30] text-left cursor-pointer"
+            >
+              <BellOff className="w-3.5 h-3.5" /> 清除未读提醒
+            </button>
+          )}
           <button
             onClick={() => {
               api.closeRunningWindow(ctxWin.win.hwnd);
