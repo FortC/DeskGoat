@@ -3,6 +3,8 @@ node_modules/
 dist/
 src-tauri/target/
 release-package/
+!src-tauri/src/bin/
+!src-tauri/src/bin/**
 
 # Local publish config & sensitive files
 .easy-publish.json
