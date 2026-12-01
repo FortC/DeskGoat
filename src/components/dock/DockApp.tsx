@@ -158,6 +158,15 @@ export const DockApp: React.FC = () => {
   );
   const [dropActive, setDropActive] = useState(false);
   const scrollRailRef = useRef<HTMLDivElement | null>(null);
+  const lastClickRef = useRef<{ key: string; ts: number }>({ key: "", ts: 0 });
+  const guardClick = (key: string): boolean => {
+    const now = Date.now();
+    if (lastClickRef.current.key === key && now - lastClickRef.current.ts < 380) {
+      return false;
+    }
+    lastClickRef.current = { key, ts: now };
+    return true;
+  };
   const [scrollState, setScrollState] = useState<{ canLeft: boolean; canRight: boolean }>({
     canLeft: false,
     canRight: false,
@@ -848,6 +857,7 @@ export const DockApp: React.FC = () => {
                   data-testid="dock-pinned-item"
                   onMouseEnter={(e) => showHover(slot, tooltipText, e)}
                   onClick={() => {
+                    if (!guardClick(`pin:${item.id}`)) return;
                     if (unread) {
                       api.clearAppUnread(unread.appKey, running?.hwnd ?? (unread.hwnd || undefined));
                     }
@@ -949,8 +959,9 @@ export const DockApp: React.FC = () => {
                     <button
                       onMouseEnter={(e) => showHover(slot, tip, e)}
                       onClick={() => {
+                        if (!guardClick(`win:${rw.hwnd}`)) return;
                         if (unread) api.clearAppUnread(unread.appKey, rw.hwnd);
-                        api.toggleRunningWindow(rw.hwnd);
+                        api.toggleRunningWindow(rw.hwnd, rw.exePath);
                       }}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -1020,6 +1031,7 @@ export const DockApp: React.FC = () => {
                     <button
                       onMouseEnter={(e) => showHover(slot, tip, e)}
                       onClick={() => {
+                        if (!guardClick(`tray:${ta.id}`)) return;
                         if (unread) api.clearAppUnread(unread.appKey, unread.hwnd || undefined);
                         api.activateSystemTrayApp(ta.pid, ta.exePath);
                       }}

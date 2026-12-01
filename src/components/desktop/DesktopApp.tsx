@@ -905,7 +905,7 @@ export const DesktopApp: React.FC = () => {
                   if (!first) return;
                   api.clearAppUnread(first.appKey, first.hwnd || undefined);
                   if (first.hwnd) {
-                    api.toggleRunningWindow(first.hwnd);
+                    api.toggleRunningWindow(first.hwnd, first.exePath);
                   } else if (first.pid > 0 || first.exePath) {
                     api.activateSystemTrayApp(first.pid, first.exePath);
                   }
@@ -1663,7 +1663,7 @@ export const DesktopApp: React.FC = () => {
                 setImBanner(null);
                 api.clearAppUnread(target.appKey, target.hwnd || undefined);
                 if (target.hwnd) {
-                  api.toggleRunningWindow(target.hwnd);
+                  api.toggleRunningWindow(target.hwnd, target.exePath);
                 } else {
                   api.activateSystemTrayApp(target.pid, target.exePath || target.appName);
                 }

@@ -269,8 +269,7 @@ pub async fn activate_or_launch_dock_app(
                 || lower.starts_with("shell:")
                 || lower.starts_with("ms-settings:");
             if !is_url_or_shell {
-                if hwnd != 0 {
-                    win32_desktop::toggle_window_by_hwnd(hwnd);
+                if hwnd != 0 && win32_desktop::toggle_window_by_hwnd(hwnd) {
                     return Ok(());
                 }
                 if win32_desktop::focus_app_by_pid_or_exe(0, &trimmed, &name) {
@@ -290,8 +289,8 @@ pub fn quit_deskgoat(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn open_safe_url(url: String) -> Result<(), String> {
-    let trimmed = url.trim();
+pub async fn open_safe_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim().to_string();
     let lower = trimmed.to_lowercase();
     if !(lower.starts_with("https://")
         || lower.starts_with("http://")
@@ -299,12 +298,16 @@ pub fn open_safe_url(url: String) -> Result<(), String> {
     {
         return Err("仅允许打开安全的 http/https 或系统设置链接".to_string());
     }
-    win32_desktop::shell_open(trimmed, false)
+    tokio::task::spawn_blocking(move || win32_desktop::shell_open(&trimmed, false))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn reveal_in_explorer(path: String) -> Result<(), String> {
-    win32_desktop::reveal_in_explorer(&path)
+pub async fn reveal_in_explorer(path: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || win32_desktop::reveal_in_explorer(&path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -417,10 +420,10 @@ pub async fn ai_generate_card(
 }
 
 #[tauri::command]
-pub fn search_spotlight(
+pub async fn search_spotlight(
     state: State<'_, AppState>,
     query: String,
-) -> Vec<SearchResultItem> {
+) -> Result<Vec<SearchResultItem>, String> {
     let (todos, cards, clipboard) = {
         let db = state.db.lock();
         (
@@ -429,9 +432,11 @@ pub fn search_spotlight(
             db.load_clipboard_history(50),
         )
     };
-    let running = win32_desktop::list_running_windows();
+    let running = tokio::task::spawn_blocking(win32_desktop::list_running_windows)
+        .await
+        .unwrap_or_default();
     let engine = state.search.read();
-    engine.query(&query, &todos, &cards, &running, &clipboard)
+    Ok(engine.query(&query, &todos, &cards, &running, &clipboard))
 }
 
 #[tauri::command]
@@ -797,9 +802,16 @@ pub async fn list_running_windows() -> Vec<crate::models::RunningWindowItem> {
 }
 
 #[tauri::command]
-pub fn toggle_running_window(app: AppHandle, hwnd: isize) {
-    crate::im_notify::clear_unread_for_key_or_hwnd(None, Some(hwnd));
-    win32_desktop::toggle_window_by_hwnd(hwnd);
+pub async fn toggle_running_window(app: AppHandle, hwnd: isize, exe_path: Option<String>) {
+    crate::im_notify::clear_unread_for_key_or_hwnd(exe_path.as_deref(), Some(hwnd));
+    let fallback_exe = exe_path.unwrap_or_default();
+    let _ = tokio::task::spawn_blocking(move || {
+        if !win32_desktop::toggle_window_by_hwnd(hwnd) && !fallback_exe.trim().is_empty() {
+            // Window was closed or just hid itself into the system tray -> wake cleanly via tray bridge!
+            let _ = crate::tray_bridge::activate_tray_app(0, &fallback_exe);
+        }
+    })
+    .await;
     let alerts = crate::im_notify::current_unread_alerts();
     let _ = app.emit("im-unread-updated", &alerts);
 }
@@ -823,7 +835,7 @@ pub fn clear_all_unread_alerts(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn trigger_demo_unread_alert(
+pub async fn trigger_demo_unread_alert(
     app: AppHandle,
     app_name: String,
     app_key: String,
@@ -831,9 +843,14 @@ pub fn trigger_demo_unread_alert(
     hwnd: isize,
     count: u32,
 ) {
-    crate::im_notify::trigger_demo_unread(&app_name, &app_key, &exe_path, hwnd, count);
-    let mut wins = win32_desktop::list_running_windows();
-    let _ = crate::im_notify::enrich_windows_and_collect_alerts(&mut wins);
+    let wins = tokio::task::spawn_blocking(move || {
+        crate::im_notify::trigger_demo_unread(&app_name, &app_key, &exe_path, hwnd, count);
+        let mut wins = win32_desktop::list_running_windows();
+        let _ = crate::im_notify::enrich_windows_and_collect_alerts(&mut wins);
+        wins
+    })
+    .await
+    .unwrap_or_default();
     if let Some(dock_win) = app.get_webview_window("dock") {
         let _ = dock_win.emit("dock-running-apps", &wins);
     }
@@ -869,28 +886,52 @@ pub async fn download_and_apply_update(
 }
 
 #[tauri::command]
-pub fn minimize_running_window(hwnd: isize) {
-    win32_desktop::minimize_window_by_hwnd(hwnd);
+pub async fn minimize_running_window(hwnd: isize) {
+    let _ = tokio::task::spawn_blocking(move || {
+        win32_desktop::minimize_window_by_hwnd(hwnd);
+    })
+    .await;
 }
 
 #[tauri::command]
-pub fn close_running_window(hwnd: isize) {
-    win32_desktop::close_window_by_hwnd(hwnd);
+pub async fn close_running_window(hwnd: isize) {
+    let _ = tokio::task::spawn_blocking(move || {
+        win32_desktop::close_window_by_hwnd(hwnd);
+    })
+    .await;
 }
 
 #[tauri::command]
-pub fn get_audio_state() -> crate::models::AudioState {
-    crate::hardware_control::get_audio_state()
+pub async fn get_audio_state() -> crate::models::AudioState {
+    tokio::task::spawn_blocking(crate::hardware_control::get_audio_state)
+        .await
+        .unwrap_or(crate::models::AudioState {
+            volume: 50,
+            muted: false,
+            available: false,
+        })
 }
 
 #[tauri::command]
-pub fn set_master_volume(volume: u8) -> crate::models::AudioState {
-    crate::hardware_control::set_master_volume(volume)
+pub async fn set_master_volume(volume: u8) -> crate::models::AudioState {
+    tokio::task::spawn_blocking(move || crate::hardware_control::set_master_volume(volume))
+        .await
+        .unwrap_or(crate::models::AudioState {
+            volume,
+            muted: false,
+            available: false,
+        })
 }
 
 #[tauri::command]
-pub fn set_master_mute(muted: bool) -> crate::models::AudioState {
-    crate::hardware_control::set_master_mute(muted)
+pub async fn set_master_mute(muted: bool) -> crate::models::AudioState {
+    tokio::task::spawn_blocking(move || crate::hardware_control::set_master_mute(muted))
+        .await
+        .unwrap_or(crate::models::AudioState {
+            volume: 50,
+            muted,
+            available: false,
+        })
 }
 
 #[tauri::command]

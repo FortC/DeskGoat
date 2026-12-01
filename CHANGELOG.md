@@ -5,6 +5,16 @@ All notable changes to **DeskGoat** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/).
 
+## [1.4.1] - 2026-12-01
+
+### Fixed (Critical Stability & Window-Restore Hotfix)
+- **彻底根治最小化到 Dock 栏或后台托盘的应用再次打开时卡死 / 白屏 / 无法点击问题**：
+  - **禁止跨进程强行 `ShowWindow(SW_SHOW)` 隐藏内部窗口**：现代应用（微信 4.0 Qt、QQNT、新点即时通讯、Electron/Chromium、VS Code、Antigravity、WPS 等）隐藏到托盘时会挂起 GPU/WebView 合成表面并保留不可见辅助窗口；现已全面禁止从外部强行显影 `!IsWindowVisible` 隐藏句柄，纯托盘后台应用改为通过规范 `ShellExecuteW` 触发应用自身单实例原生唤醒，零白屏、零假死。
+  - **彻底消除跨进程同步 `ShowWindow` 与 `AttachThreadInput` 死锁**：全新 `activate_foreign_window` 引擎全面改用非阻塞 **`ShowWindowAsync`** + **`SwitchToThisWindow(..., true)`**（Windows 原生 Alt+Tab / 任务栏切换路径）+ **`IsHungAppWindow`** 假死免疫检测，完全移除跨进程 `AttachThreadInput` 输入队列锁定。
+  - **模态弹窗感知（`GetLastActivePopup`）**：当应用存在未关闭的模态对话框（如保存/设置/确认弹窗）时，自动激活最顶层活跃弹窗而非被禁用的父窗口，彻底杜绝「窗口切出来却点击无响应」现象。
+  - **全量 Win32 / Shell / Core Audio 命令异步化与后台线程零阻塞**：`toggle_running_window`、`minimize_running_window`、`close_running_window`、`open_safe_url`、`reveal_in_explorer`、`search_spotlight`、`get_audio_state`、`set_master_volume`、`set_master_mute`、`trigger_demo_unread_alert` 全部迁移至 `tokio::task::spawn_blocking`；后台监控与 Dock 避让线程全面升级为 `ShowWindowAsync` + `SWP_ASYNCWINDOWPOS`。
+  - **原子唤出防二次还原竞争 + 离屏假隐藏过滤 + 工作目录与 STA COM 规范化 + Dock 防误触连点**：`activate_foreign_window` 单次原子调用 `SwitchToThisWindow(..., true)` 避免最小化自最大化窗口的双重还原竞争；窗口枚举自动过滤离屏隐藏句柄（如 `-32000, -32000`）与 `<60×40` 透明/浮层辅助窗口并优选主窗口；`ShellExecuteW` 线程执行前初始化 `COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE` 并自动传入目标程序所在目录作为 `lpDirectory`；点击失效或刚缩入托盘的 Dock 窗口自动降级走托盘安全唤醒；Dock 图标新增 `380ms` 防误触连点保护。
+
 ## [1.4.0] - 2026-12-01
 
 ### Added

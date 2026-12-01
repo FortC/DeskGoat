@@ -117,7 +117,8 @@ export const api = {
     panel: "tray" | "quick_settings" | "notifications" | "sound" | "network" | "this_pc" | "recycle_bin"
   ) => invoke<void>("trigger_windows_system_panel", { panel }),
   listRunningWindows: () => invoke<RunningWindowItem[]>("list_running_windows"),
-  toggleRunningWindow: (hwnd: number) => invoke<void>("toggle_running_window", { hwnd }),
+  toggleRunningWindow: (hwnd: number, exePath?: string) =>
+    invoke<void>("toggle_running_window", { hwnd, exePath: exePath ?? null }),
   minimizeRunningWindow: (hwnd: number) => invoke<void>("minimize_running_window", { hwnd }),
   closeRunningWindow: (hwnd: number) => invoke<void>("close_running_window", { hwnd }),
   getAudioState: () => invoke<AudioState>("get_audio_state"),
