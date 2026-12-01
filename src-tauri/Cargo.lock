@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "deskgoat"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",

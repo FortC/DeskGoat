@@ -8,6 +8,8 @@ import type {
   AiPet,
   AppSettings,
   CalendarEvent,
+  CliAutomationRecipe,
+  CliToolCard,
   DesktopEntry,
   DevProject,
   DockItem,
@@ -17,6 +19,7 @@ import type {
   QuickMemo,
   SystemTelemetry,
   TodoItem,
+  ToolCliEntry,
   WidgetRecord,
 } from "../types";
 
@@ -65,6 +68,19 @@ const DEFAULT_SETTINGS: AppSettings = {
   picoclawPath: "",
   updateChannel: "stable",
   autoCheckUpdates: true,
+  performanceMode: "balanced",
+  telemetryIntervalMs: 2500,
+  autoMemoryTrim: true,
+  enableAnimations: true,
+  dockMagnify: true,
+  dockShowTelemetry: true,
+  dockHideDelayMs: 360,
+  imBannerEnabled: true,
+  imBannerDurationSec: 6,
+  imBadgeBounce: true,
+  desktopDoubleClickAction: "none",
+  cliConfirmMutating: true,
+  defaultCliAgent: "auto",
   wallpaper: {
     mode: "preset",
     presetId: "macos-yosemite",
@@ -98,7 +114,14 @@ export type ActiveModal =
 
 export type PetChatTab = "chat" | "ops" | "memo";
 
-export type SettingsInitialTab = "optics" | "layouts" | "desktop" | "ai" | "backup" | "about";
+export type SettingsInitialTab =
+  | "optics"
+  | "performance"
+  | "layouts"
+  | "desktop"
+  | "ai"
+  | "backup"
+  | "about";
 
 interface DeskStore {
   initialized: boolean;
@@ -113,6 +136,9 @@ interface DeskStore {
   aiPets: AiPet[];
   memos: QuickMemo[];
   devProjects: DevProject[];
+  cliToolCards: CliToolCard[];
+  cliAutomations: CliAutomationRecipe[];
+  toolClis: ToolCliEntry[];
   cardKv: Record<string, Record<string, any>>;
   layoutPresets: LayoutPreset[];
   telemetry: SystemTelemetry;
@@ -173,6 +199,14 @@ interface DeskStore {
   addDevProject: (name: string, path: string, cliTool?: string, notes?: string) => Promise<void>;
   deleteDevProject: (id: string) => Promise<void>;
 
+  refreshToolCliWorkspace: () => Promise<void>;
+  saveCliToolCard: (card: CliToolCard, placeOnDesktop?: boolean) => Promise<CliToolCard>;
+  deleteCliToolCard: (id: string) => Promise<void>;
+  placeCliToolCardOnDesktop: (card: CliToolCard) => Promise<void>;
+  generateCliToolCardFromPrompt: (prompt: string, placeOnDesktop?: boolean) => Promise<CliToolCard | null>;
+  saveCliAutomation: (recipe: CliAutomationRecipe) => Promise<void>;
+  deleteCliAutomation: (id: string) => Promise<void>;
+
   saveLayoutPreset: (name: string, description?: string) => Promise<void>;
   applyLayoutPreset: (id: string) => Promise<void>;
   deleteLayoutPreset: (id: string) => Promise<void>;
@@ -205,6 +239,9 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
   aiPets: BUILTIN_AI_PETS,
   memos: [],
   devProjects: [],
+  cliToolCards: [],
+  cliAutomations: [],
+  toolClis: [],
   cardKv: {},
   layoutPresets: [],
   telemetry: {
@@ -353,6 +390,91 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
     if (isTauri()) await api.deleteDevProject(id);
   },
 
+  refreshToolCliWorkspace: async () => {
+    if (!isTauri()) return;
+    const [tools, cards, autos] = await Promise.all([
+      api.listToolClis().catch(() => []),
+      api.listCliToolCards().catch(() => []),
+      api.listCliAutomations().catch(() => []),
+    ]);
+    set({ toolClis: tools, cliToolCards: cards, cliAutomations: autos });
+  },
+
+  saveCliToolCard: async (card, placeOnDesktop = false) => {
+    const saved = isTauri() ? await api.upsertCliToolCard(card) : card;
+    const next = [saved, ...get().cliToolCards.filter((c) => c.id !== saved.id)];
+    set({ cliToolCards: next });
+    if (placeOnDesktop) {
+      await get().placeCliToolCardOnDesktop(saved);
+    }
+    return saved;
+  },
+
+  deleteCliToolCard: async (id) => {
+    set({ cliToolCards: get().cliToolCards.filter((c) => c.id !== id) });
+    if (isTauri()) await api.deleteCliToolCard(id);
+    // Also remove any desktop widgets bound to this CLI card
+    const bound = get().widgets.filter(
+      (w) => w.widgetType === "cli_tool_card" && w.config?.cliCardId === id
+    );
+    for (const w of bound) {
+      await get().removeWidget(w.id);
+    }
+  },
+
+  placeCliToolCardOnDesktop: async (card) => {
+    const existing = get().widgets.find(
+      (w) => w.widgetType === "cli_tool_card" && w.config?.cliCardId === card.id
+    );
+    if (existing) {
+      await get().updateWidget(existing.id, { visible: true, collapsed: false, title: card.title });
+      await get().bringToFront(existing.id);
+      return;
+    }
+    const vw = Math.max(1024, window.innerWidth || 1280);
+    const maxZ = get().widgets.reduce((m, w) => Math.max(m, w.zIndex), 1);
+    const offset = (get().widgets.filter((w) => w.widgetType === "cli_tool_card").length % 4) * 26;
+    await get().addWidget({
+      id: `w-clicard-${uid().slice(0, 8)}`,
+      widgetType: "cli_tool_card",
+      title: card.title,
+      x: Math.max(24, Math.round(vw / 2 - 190 + offset)),
+      y: 66 + offset,
+      w: 380,
+      h: 290,
+      zIndex: maxZ + 1,
+      collapsed: false,
+      locked: false,
+      visible: true,
+      config: { cliCardId: card.id, accent: card.accentColor || "#007AFF" },
+    });
+    get().showToast(`已将 CLI 工具卡片「${card.title}」放到桌面`);
+  },
+
+  generateCliToolCardFromPrompt: async (prompt, placeOnDesktop = true) => {
+    const q = prompt.trim();
+    if (!q || !isTauri()) return null;
+    const card = await api.generateCliToolCard(q, true);
+    const next = [card, ...get().cliToolCards.filter((c) => c.id !== card.id)];
+    set({ cliToolCards: next });
+    if (placeOnDesktop) {
+      await get().placeCliToolCardOnDesktop(card);
+    }
+    return card;
+  },
+
+  saveCliAutomation: async (recipe) => {
+    const saved = isTauri() ? await api.upsertCliAutomation(recipe) : recipe;
+    const next = [saved, ...get().cliAutomations.filter((r) => r.id !== saved.id)];
+    set({ cliAutomations: next });
+    get().showToast(`已保存小龙虾自动化流程「${saved.name}」`);
+  },
+
+  deleteCliAutomation: async (id) => {
+    set({ cliAutomations: get().cliAutomations.filter((r) => r.id !== id) });
+    if (isTauri()) await api.deleteCliAutomation(id);
+  },
+
   saveAiPet: async (pet, activate = true) => {
     const existing = get().aiPets.filter((p) => p.id !== pet.id);
     const next = [...existing, pet];
@@ -394,6 +516,8 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
       aiPets: [...BUILTIN_AI_PETS, ...customPets],
       memos: full.memos ?? [],
       devProjects: full.devProjects ?? [],
+      cliToolCards: full.cliToolCards ?? get().cliToolCards,
+      cliAutomations: full.cliAutomations ?? get().cliAutomations,
       cardKv: full.cardKv ?? {},
       layoutPresets: full.layoutPresets ?? [],
     });
@@ -772,6 +896,10 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
     const customPets = (full.aiPets ?? []).filter(
       (p) => !BUILTIN_AI_PETS.some((b) => b.id === p.id)
     );
+    const [cliCards, cliAutos] = await Promise.all([
+      api.listCliToolCards().catch(() => []),
+      api.listCliAutomations().catch(() => []),
+    ]);
     set({
       initialized: true,
       settings: { ...DEFAULT_SETTINGS, ...full.settings },
@@ -783,6 +911,8 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
       dockItems,
       aiCards,
       aiPets: [...BUILTIN_AI_PETS, ...customPets],
+      cliToolCards: cliCards,
+      cliAutomations: cliAutos,
       memos: full.memos ?? [],
       devProjects: full.devProjects ?? [],
       cardKv: full.cardKv ?? {},

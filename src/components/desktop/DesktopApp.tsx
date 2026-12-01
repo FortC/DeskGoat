@@ -57,8 +57,10 @@ import { FenceWidget } from "./FenceWidget";
 import { TodoWidget } from "./TodoWidget";
 import { CalendarWidget } from "./CalendarWidget";
 import { AiCardWidget } from "./AiCardWidget";
+import { CliToolCardWidget } from "./CliToolCardWidget";
 import { MemoWidget } from "./MemoWidget";
 import { DesktopPetWidget } from "./DesktopPetWidget";
+import { WidgetErrorBoundary } from "../common/WidgetErrorBoundary";
 import { AiCardStudioModal } from "../modals/AiCardStudioModal";
 import { WallpaperModal } from "../modals/WallpaperModal";
 import { CreateBoxModal } from "../modals/CreateBoxModal";
@@ -387,6 +389,24 @@ export const DesktopApp: React.FC = () => {
         })
       );
       unsubs.push(
+        await api.onEvent<void>("cli-cards-updated", async () => {
+          const cliToolCards = await api.listCliToolCards().catch(() => null);
+          if (cliToolCards) useDeskStore.setState({ cliToolCards });
+        })
+      );
+      unsubs.push(
+        await api.onEvent<void>("cli-automations-updated", async () => {
+          const cliAutomations = await api.listCliAutomations().catch(() => null);
+          if (cliAutomations) useDeskStore.setState({ cliAutomations });
+        })
+      );
+      unsubs.push(
+        await api.onEvent<void>("tool-clis-updated", async () => {
+          const toolClis = await api.listToolClis().catch(() => null);
+          if (toolClis) useDeskStore.setState({ toolClis });
+        })
+      );
+      unsubs.push(
         await api.onEvent<AppSettings>("settings-updated", (s) => {
           useDeskStore.setState({ settings: s });
         })
@@ -409,7 +429,9 @@ export const DesktopApp: React.FC = () => {
       );
       unsubs.push(
         await api.onEvent<AppUnreadAlert>("im-new-message", (alert) => {
-          setImBanner(alert);
+          if (useDeskStore.getState().settings.imBannerEnabled !== false) {
+            setImBanner(alert);
+          }
         })
       );
       unsubs.push(
@@ -475,12 +497,34 @@ export const DesktopApp: React.FC = () => {
     autoOrganizeDesktop,
   ]);
 
-  // Auto-dismiss floating IM notification banner after 5.5s (0% idle GPU when dismissed!)
+  // Auto-dismiss floating IM notification banner after user-configured duration (0% idle GPU!)
   useEffect(() => {
     if (!imBanner) return;
-    const t = setTimeout(() => setImBanner(null), 5500);
+    const ms = Math.max(3, Math.min(12, settings.imBannerDurationSec ?? 6)) * 1000;
+    const t = setTimeout(() => setImBanner(null), ms);
     return () => clearTimeout(t);
-  }, [imBanner]);
+  }, [imBanner, settings.imBannerDurationSec]);
+
+  const handleBlankDoubleClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).dataset.blankCanvas !== "true") return;
+    const act = settings.desktopDoubleClickAction || "none";
+    if (act === "spotlight") api.toggleSearchWindow();
+    else if (act === "memo") {
+      updateSettings({ petEnabled: true });
+      setPetChatOpen(true, "memo");
+    } else if (act === "pet_chat") {
+      updateSettings({ petEnabled: true });
+      setPetChatOpen(true, "chat");
+    } else if (act === "native_mode") {
+      if (isTauri()) api.enterNativeWindowsMode();
+    } else if (act === "toggle_widgets") {
+      const anyVisible = widgets.some((w) => w.visible);
+      const next = widgets.map((w) => ({ ...w, visible: !anyVisible }));
+      useDeskStore.setState({ widgets: next });
+      if (isTauri()) api.replaceAllWidgets(next).catch(() => {});
+      showToast(anyVisible ? "已临时收起全部桌面组件（再次双击恢复）" : "已恢复显示桌面组件");
+    }
+  };
 
   const themeClass =
     settings.themeStyle === "macos-dark"
@@ -498,9 +542,13 @@ export const DesktopApp: React.FC = () => {
 
   const isDark = settings.themeStyle === "macos-dark";
 
+  const isEco = Boolean(settings.lowSpecMode) || settings.performanceMode === "eco";
+  const animOff = settings.enableAnimations === false;
+
   return (
     <div
       style={rootOpticalVars}
+      onDoubleClick={handleBlankDoubleClick}
       onContextMenu={(e) => {
         if ((e.target as HTMLElement).dataset.blankCanvas === "true") {
           e.preventDefault();
@@ -508,8 +556,8 @@ export const DesktopApp: React.FC = () => {
         }
       }}
       className={`relative w-screen h-screen overflow-hidden dg-mode-transition ${themeClass} ${
-        settings.lowSpecMode ? "dg-low-spec" : ""
-      } ${
+        isEco ? "dg-low-spec" : ""
+      } ${animOff ? "dg-no-anim" : ""} ${
         modeTransition === "leaving"
           ? "dg-mode-leaving"
           : modeTransition === "prepare_enter"
@@ -1691,26 +1739,30 @@ export const DesktopApp: React.FC = () => {
       >
         {initialized &&
           widgets.map((w) => {
+            let content: React.ReactNode = null;
             if (
               w.widgetType === "fence" ||
               w.widgetType === "custom_box" ||
               w.widgetType === "folder_portal"
             ) {
-              return <FenceWidget key={w.id} widget={w} />;
+              content = <FenceWidget widget={w} />;
+            } else if (w.widgetType === "todo") {
+              content = <TodoWidget widget={w} />;
+            } else if (w.widgetType === "calendar") {
+              content = <CalendarWidget widget={w} />;
+            } else if (w.widgetType === "ai_card") {
+              content = <AiCardWidget widget={w} />;
+            } else if (w.widgetType === "memo") {
+              content = <MemoWidget widget={w} />;
+            } else if (w.widgetType === "cli_tool_card") {
+              content = <CliToolCardWidget widget={w} />;
             }
-            if (w.widgetType === "todo") {
-              return <TodoWidget key={w.id} widget={w} />;
-            }
-            if (w.widgetType === "calendar") {
-              return <CalendarWidget key={w.id} widget={w} />;
-            }
-            if (w.widgetType === "ai_card") {
-              return <AiCardWidget key={w.id} widget={w} />;
-            }
-            if (w.widgetType === "memo") {
-              return <MemoWidget key={w.id} widget={w} />;
-            }
-            return null;
+            if (!content) return null;
+            return (
+              <WidgetErrorBoundary key={w.id} title={w.title}>
+                {content}
+              </WidgetErrorBoundary>
+            );
           })}
       </main>
 
@@ -1758,6 +1810,15 @@ export const DesktopApp: React.FC = () => {
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" /> 打开 AI 创意卡片工坊
+          </button>
+          <button
+            onClick={() => {
+              openModal("picoclaw_hub");
+              setBlankMenu(null);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
+          >
+            <Terminal className="w-3.5 h-3.5" /> 工具 CLI 卡片与小龙虾自动化
           </button>
           <button
             onClick={() => {

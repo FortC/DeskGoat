@@ -211,30 +211,25 @@ html[data-frosted-baked="1"] .dg-menubar {
   filter: blur(5px) brightness(0.92);
 }
 
-/* Silky Native Windows <-> DeskGoat Mode Transition (GPU-only transform + opacity) */
+/* Silky Native Windows <-> DeskGoat Mode Transition (zero idle GPU layer reservation!) */
 .dg-mode-transition {
   transition:
-    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 240ms ease,
-    filter 240ms ease;
-  will-change: transform, opacity;
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
 }
 .dg-mode-leaving {
-  transform: scale(0.955);
+  transform: scale(0.96);
   opacity: 0;
-  filter: blur(8px);
 }
 .dg-mode-prepare {
   transition: none !important;
   transform: scale(0.96);
   opacity: 0;
-  filter: blur(6px);
 }
 .dg-dock-transition {
   transition:
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 220ms ease;
-  will-change: transform, opacity;
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
 }
 .dg-dock-leaving {
   transform: translate3d(0, 38px, 0) scale(0.92);
@@ -365,6 +360,12 @@ html[data-frosted-baked="1"] .dg-menubar {
 .dg-low-spec .dg-stage-receded {
   filter: none !important;
   transform: none !important;
+}
+.dg-no-anim *,
+.dg-low-spec .dg-unread-bounce,
+.dg-low-spec .dg-unread-sonar::before {
+  animation: none !important;
+  transition-duration: 0ms !important;
 }
 
 input,

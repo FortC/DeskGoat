@@ -272,6 +272,13 @@ export const AiCardStudioModal: React.FC = () => {
 
           <div className="flex items-center gap-2">
             <button
+              onClick={() => openModal("picoclaw_hub")}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/12 hover:bg-emerald-500 text-emerald-600 hover:text-white border border-emerald-500/30 transition-colors cursor-pointer"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              生成 CLI 工具卡片
+            </button>
+            <button
               onClick={() => setShowApiPanel((v) => !v)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                 showApiPanel || !aiConfig.apiKey

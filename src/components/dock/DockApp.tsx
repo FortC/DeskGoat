@@ -143,6 +143,10 @@ export const DockApp: React.FC = () => {
   const [dockScale, setDockScale] = useState<number>(1.12);
   const [dockMaxRunning, setDockMaxRunning] = useState<number>(10);
   const [lowSpecMode, setLowSpecMode] = useState<boolean>(false);
+  const [enableAnimations, setEnableAnimations] = useState<boolean>(true);
+  const [dockMagnify, setDockMagnify] = useState<boolean>(true);
+  const [dockShowTelemetryPref, setDockShowTelemetryPref] = useState<boolean>(true);
+  const [imBadgeBounce, setImBadgeBounce] = useState<boolean>(true);
   const [vpWidth, setVpWidth] = useState<number>(() =>
     typeof window !== "undefined" ? window.innerWidth : 1600
   );
@@ -203,7 +207,11 @@ export const DockApp: React.FC = () => {
       if (typeof s.settings?.dockScale === "number") setDockScale(s.settings.dockScale);
       if (typeof s.settings?.dockMaxRunning === "number")
         setDockMaxRunning(s.settings.dockMaxRunning);
-      if (typeof s.settings?.lowSpecMode === "boolean") setLowSpecMode(s.settings.lowSpecMode);
+      setLowSpecMode(Boolean(s.settings?.lowSpecMode) || s.settings?.performanceMode === "eco");
+      setEnableAnimations(s.settings?.enableAnimations !== false);
+      setDockMagnify(s.settings?.dockMagnify !== false);
+      setDockShowTelemetryPref(s.settings?.dockShowTelemetry !== false);
+      setImBadgeBounce(s.settings?.imBadgeBounce !== false);
     });
     api.getSystemSpecialIcons().then((ic) => setSpecialIcons(ic)).catch(() => {});
     api.listRunningWindows().then((rw) => setRunningWindows(rw)).catch(() => {});
@@ -211,9 +219,11 @@ export const DockApp: React.FC = () => {
     api.listUnreadAlerts().then((al) => setUnreadAlerts(al)).catch(() => {});
     api.getSystemTelemetry().then((t) => setTelemetry(t));
 
+    // Lean 30s tray refresh (skips completely when Dock window is hidden/occluded!)
     const trayTimer = setInterval(() => {
+      if (document.hidden) return;
       api.listSystemTrayApps().then((ta) => setTrayApps(ta)).catch(() => {});
-    }, 15000);
+    }, 30000);
 
     const unsubs: (() => void)[] = [];
     const bind = async () => {
@@ -234,7 +244,11 @@ export const DockApp: React.FC = () => {
           if (s.dockPosition) setDockPosition(s.dockPosition);
           if (typeof s.dockScale === "number") setDockScale(s.dockScale);
           if (typeof s.dockMaxRunning === "number") setDockMaxRunning(s.dockMaxRunning);
-          if (typeof s.lowSpecMode === "boolean") setLowSpecMode(s.lowSpecMode);
+          setLowSpecMode(Boolean(s.lowSpecMode) || s.performanceMode === "eco");
+          setEnableAnimations(s.enableAnimations !== false);
+          setDockMagnify(s.dockMagnify !== false);
+          setDockShowTelemetryPref(s.dockShowTelemetry !== false);
+          setImBadgeBounce(s.imBadgeBounce !== false);
         })
       );
       unsubs.push(
@@ -541,17 +555,17 @@ export const DockApp: React.FC = () => {
   ];
 
   const getScale = (index: number) => {
-    if (lowSpecMode || hoverIdx === null) return 1;
+    if (lowSpecMode || !enableAnimations || !dockMagnify || hoverIdx === null) return 1;
     const dist = Math.abs(index - hoverIdx);
-    if (dist === 0) return 1.24;
-    if (dist === 1) return 1.1;
+    if (dist === 0) return 1.22;
+    if (dist === 1) return 1.09;
     return 1;
   };
 
   const getLift = (index: number) => {
-    if (lowSpecMode || hoverIdx === null) return 0;
+    if (lowSpecMode || !enableAnimations || !dockMagnify || hoverIdx === null) return 0;
     const dist = Math.abs(index - hoverIdx);
-    if (dist === 0) return -7;
+    if (dist === 0) return -6;
     if (dist === 1) return -3;
     return 0;
   };
@@ -666,7 +680,8 @@ export const DockApp: React.FC = () => {
 
   // Comfortable, readable macOS Dock icon sizing driven by user `dockScale` (NEVER collapses to tiny 26px!)
   // When many apps are open, the middle app rail smoothly scrolls horizontally with mouse-wheel & arrows!
-  const showDockTelemetry = Boolean(telemetry) && vpWidth >= 1520 && !lowSpecMode;
+  const showDockTelemetry =
+    Boolean(telemetry) && vpWidth >= 1520 && !lowSpecMode && dockShowTelemetryPref;
   const clampedScale = Math.max(0.85, Math.min(1.35, dockScale || 1.12));
   const baseTargetPx = vpWidth < 1380 ? 44 : 48;
   const boxPx = Math.max(40, Math.min(60, Math.round(baseTargetPx * clampedScale)));
@@ -739,7 +754,7 @@ export const DockApp: React.FC = () => {
         isTopDocked ? "items-start pt-2 pb-12" : "items-end pt-12 pb-2"
       } justify-center px-3 bg-transparent overflow-visible ${themeClass} ${
         lowSpecMode ? "dg-low-spec" : ""
-      }`}
+      } ${!enableAnimations ? "dg-no-anim" : ""}`}
     >
       {/* Floating Non-Clipping Tooltip rendered outside horizontal scroll rail */}
       {hoverTip && !hasCtxMenu && (
@@ -785,7 +800,7 @@ export const DockApp: React.FC = () => {
                 ? "none"
                 : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
             }}
-            className="rounded-[13px] flex items-center justify-center cursor-pointer will-change-transform"
+            className="rounded-[13px] flex items-center justify-center cursor-pointer"
           >
             {specialIcons.thisPc ? (
               <img
@@ -851,7 +866,7 @@ export const DockApp: React.FC = () => {
                     ? "none"
                     : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                 }}
-                className="relative will-change-transform"
+                className="relative"
               >
                 <button
                   data-testid="dock-pinned-item"
@@ -881,7 +896,7 @@ export const DockApp: React.FC = () => {
                   }}
                   style={boxStyle}
                   className={`relative rounded-[13px] flex items-center justify-center cursor-pointer ${
-                    unread ? "dg-unread-bounce" : ""
+                    unread && imBadgeBounce ? "dg-unread-bounce" : ""
                   }`}
                 >
                   {item.iconUrl ? (
@@ -954,7 +969,7 @@ export const DockApp: React.FC = () => {
                         ? "none"
                         : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                     }}
-                    className="relative will-change-transform"
+                    className="relative"
                   >
                     <button
                       onMouseEnter={(e) => showHover(slot, tip, e)}
@@ -972,7 +987,7 @@ export const DockApp: React.FC = () => {
                       }}
                       style={boxStyle}
                       className={`relative rounded-[13px] flex items-center justify-center cursor-pointer ${
-                        unread ? "dg-unread-bounce" : ""
+                        unread && imBadgeBounce ? "dg-unread-bounce" : ""
                       } ${rw.isMinimized && !unread ? "opacity-75" : "opacity-100"}`}
                     >
                       {rw.iconUrl ? (
@@ -1026,7 +1041,7 @@ export const DockApp: React.FC = () => {
                         ? "none"
                         : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                     }}
-                    className="relative will-change-transform"
+                    className="relative"
                   >
                     <button
                       onMouseEnter={(e) => showHover(slot, tip, e)}
@@ -1093,7 +1108,7 @@ export const DockApp: React.FC = () => {
                         ? "none"
                         : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                     }}
-                    className="relative will-change-transform"
+                    className="relative"
                   >
                     <button
                       onMouseEnter={(e) => showHover(slot, tip, e)}
@@ -1172,7 +1187,7 @@ export const DockApp: React.FC = () => {
                     ? "none"
                     : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                 }}
-                className={`rounded-[12px] bg-gradient-to-b ${act.gradient} flex items-center justify-center shadow-[0_4px_10px_rgba(0,0,0,0.22),inset_0_0.5px_0_rgba(255,255,255,0.45)] cursor-pointer will-change-transform mb-1.5`}
+                className={`rounded-[12px] bg-gradient-to-b ${act.gradient} flex items-center justify-center shadow-[0_4px_10px_rgba(0,0,0,0.22),inset_0_0.5px_0_rgba(255,255,255,0.45)] cursor-pointer mb-1.5`}
               >
                 {act.icon}
               </button>

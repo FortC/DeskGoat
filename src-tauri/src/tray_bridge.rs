@@ -20,6 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sysinfo::{ProcessesToUpdate, System};
 
 static TRAY_CACHE: OnceLock<Mutex<(u64, Vec<SystemTrayApp>)>> = OnceLock::new();
+static TRAY_SYS: OnceLock<Mutex<System>> = OnceLock::new();
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -100,29 +101,34 @@ fn known_tray_fallback_label(leaf_lower: &str) -> Option<&'static str> {
 }
 
 /// Lists currently running Windows system-tray applications with their crisp 128x128 Retina icons.
-/// Uses a 3-second TTL cache so rapid Dock + MenuBar + CLI queries never rescan 300+ OS processes!
+/// Reuses a single `sysinfo::System` instance + 12-second TTL cache so Dock + MenuBar + CLI
+/// queries never repeatedly allocate OS process tables!
 pub fn list_running_tray_apps() -> Vec<SystemTrayApp> {
     let cache = TRAY_CACHE.get_or_init(|| Mutex::new((0, Vec::new())));
     let now = now_ms();
     {
         let guard = cache.lock();
-        if now.saturating_sub(guard.0) < 3000 && !guard.1.is_empty() {
+        if now.saturating_sub(guard.0) < 12_000 && !guard.1.is_empty() {
             return guard.1.clone();
         }
     }
 
-    let mut sys = System::new();
-    sys.refresh_processes(ProcessesToUpdate::All, true);
-
-    // Map lowercase executable filename -> (pid, full_path)
+    // Reuse persistent sysinfo::System instance to avoid repeated kernel table allocations
     let mut running_by_leaf: HashMap<String, (u32, PathBuf)> = HashMap::new();
-    for (pid, proc_info) in sys.processes() {
-        if let Some(exe) = proc_info.exe() {
-            if let Some(leaf) = exe.file_name().map(|s| s.to_string_lossy().to_lowercase()) {
-                if !is_noise_process(&leaf) {
-                    running_by_leaf
-                        .entry(leaf)
-                        .or_insert_with(|| (pid.as_u32(), exe.to_path_buf()));
+    {
+        let sys_lock = TRAY_SYS.get_or_init(|| Mutex::new(System::new()));
+        let mut sys = sys_lock.lock();
+        sys.refresh_processes(ProcessesToUpdate::All, true);
+
+        // Map lowercase executable filename -> (pid, full_path)
+        for (pid, proc_info) in sys.processes() {
+            if let Some(exe) = proc_info.exe() {
+                if let Some(leaf) = exe.file_name().map(|s| s.to_string_lossy().to_lowercase()) {
+                    if !is_noise_process(&leaf) {
+                        running_by_leaf
+                            .entry(leaf)
+                            .or_insert_with(|| (pid.as_u32(), exe.to_path_buf()));
+                    }
                 }
             }
         }

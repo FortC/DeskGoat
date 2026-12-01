@@ -5,6 +5,27 @@ All notable changes to **DeskGoat** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/).
 
+## [1.5.0] - 2026-12-01
+
+### Added
+- **扩展「工具 CLI」接入注册中心 + 零进程开销桌面「CLI 工具卡片」**：
+  - 自动探测本机已安装的 20+ 常用开发、容器运维、音视频与系统 CLI 工具（`git`、`docker`、`kubectl`、`ffmpeg`、`node`、`pnpm`、`npm`、`python`、`cargo`、`mvn`、`adb`、`gh`、`curl`、`rg`、`fd`、`7z`、`winget`、`ssh`、`ollama`、`powershell`、`deskgoat-cli`），同时支持**自定义接入任意本机 CLI 工具或脚本**（持久化至 SQLite `custom_tool_clis` 表）。
+  - 全新原生零 iframe **「CLI 工具快捷卡片」（`CliToolCardWidget`）**：不增加任何 WebView2 进程与显存开销，支持动态参数输入（含本地文件/目录选择器）、工作目录切换、修改类命令安全二次确认护栏、超时自动强杀保护、Windows UTF-8/GBK 控制台输出无乱码解码，以及结果一键复制 / 写入随心记 / 转为桌面待办。
+- **桌宠对话 / AI 对话一键生成 CLI 工具卡片**：
+  - 在**桌宠对话抽屉**或**小龙虾控制中心**直接用自然语言提问（如「帮我生成一个 Docker 容器运维卡片」「用 ffmpeg 做一个视频压缩卡片」「生成一个 cURL 接口测试卡」），已配置大模型时结合本机已装 CLI 智能编排，未配置 API Key 时也可通过内置零 Key 引擎毫秒级生成并一键固定到桌面。
+- **轻量化「小龙虾 PicoClaw」多步 CLI 自动化流水线**：
+  - 新增本地持久化 `cli_automations` 多步自动化引擎，内置「每日系统健康巡检」「项目代码状态速览」「一键轻装瘦身」模板并支持可视化自定义串联任意已接入的工具 CLI 与小龙虾内置巡检，支持步骤输出回溯、日志审计、一键转存随心记及桌宠/CLI/MCP 触发。
+- **原生 CLI & MCP Server 升级至 30 工具 + 9 类资源**：
+  - `deskgoat-cli` 新增 `tools`、`tool-run`、`cli-cards`、`cli-card-gen`、`automations`、`automation-run` 命令；MCP Server 新增 `deskgoat_list_tool_clis`、`deskgoat_run_tool_cli`、`deskgoat_generate_cli_card`、`deskgoat_list_automations`、`deskgoat_run_automation` 工具与 `deskgoat://tool-clis`、`deskgoat://automations` 资源。
+- **全新「性能节能与交互」精细配置中心**：
+  - 新增 **极速炫彩 / 智能均衡 / 极致低耗省电** 三档性能模式、实时 Rust 核心内存诊断与**一键释放闲置工作集内存**；支持自定义硬件采样间隔（`1.5s–10s`）、遮挡自动内存裁剪、全局动效开关、Dock 悬停放大开关、Dock 右侧负载胶囊显隐、Dock 收起延迟（`150–1200ms`）、IM 横幅开关与停留时长（`3–12s`）、未读图标弹跳开关、双击桌面空白快捷动作与 CLI 修改类操作安全确认护栏。
+
+### Improved (Stability & Lower Resource Footprint)
+- **GPU / 内存与后台 CPU 占用大幅压低**：
+  - 移除根视图与 Dock 30+ 图标上的常驻 `will-change: transform` 合成层保留，显著降低 WebView2 GPU 进程常驻显存/私有内存；极致低耗模式下跳过壁纸毛玻璃 Canvas 烘焙。
+  - `tray_bridge.rs` 复用单一持久化 `sysinfo::System` 实例并将缓存 TTL 提升至 `12s`（Dock 托盘轮询降频至 `30s` 且隐藏时零触发）；`monitor.rs` 在 Dock 隐藏时深度降频窗口枚举并停止无效 IPC 推送，遮挡与原生待机自动触发 `SetProcessWorkingSetSizeEx` 回收闲置冷页。
+  - SQLite 启用 `busy_timeout = 5000` + `cache_size = -2000` + `temp_store = MEMORY` 杜绝并发写入锁冲突；桌面所有组件接入 `WidgetErrorBoundary` 异常隔离保护。
+
 ## [1.4.1] - 2026-12-01
 
 ### Fixed (Critical Stability & Window-Restore Hotfix)

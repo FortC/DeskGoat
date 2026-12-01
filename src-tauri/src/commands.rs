@@ -2,10 +2,11 @@ use crate::ai_client::{chat_with_pet, generate_ai_card, generate_ai_pet};
 use crate::icons::{build_entry_from_path, scan_directory_entries};
 use crate::models::{
     AgentActionLog, AiCard, AiGenerateRequest, AiGeneratedDraft, AiPet, AiPetDraft,
-    AiPetGenerateRequest, AppSettings, BackupSnapshotInfo, CalendarEvent, DesktopEntry,
-    DevProject, DevProjectStatus, DockItem, ExternalCliRunResult, ExternalCliToolInfo,
-    FenceItemLink, FullWorkspaceState, LayoutPreset, OrganizePlanItem, OrganizePreview,
-    PetChatMessage, PetChatRequest, QuickMemo, SearchResultItem, SystemTelemetry, TodoItem,
+    AiPetGenerateRequest, AppSettings, BackupSnapshotInfo, CalendarEvent, CliAutomationRecipe,
+    CliAutomationRunResult, CliToolCard, CliToolRunResult, DesktopEntry, DevProject,
+    DevProjectStatus, DockItem, ExternalCliRunResult, ExternalCliToolInfo, FenceItemLink,
+    FullWorkspaceState, LayoutPreset, OrganizePlanItem, OrganizePreview, PetChatMessage,
+    PetChatRequest, QuickMemo, SearchResultItem, SystemTelemetry, TodoItem, ToolCliEntry,
     WidgetRecord, WindowsAccountInfo,
 };
 use crate::state::AppState;
@@ -1375,4 +1376,276 @@ pub async fn register_deskgoat_mcp_in_agy() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(crate::cli_agents::register_deskgoat_mcp_in_agy)
         .await
         .map_err(|e| format!("注册 MCP 失败: {e}"))?
+}
+
+// ---------- Extensible Tool CLI Registry, CLI Tool Cards & PicoClaw Automations ----------
+
+#[tauri::command]
+pub async fn list_tool_clis(state: State<'_, AppState>) -> Result<Vec<ToolCliEntry>, String> {
+    let custom = state.db.lock().load_custom_tool_clis();
+    tauri::async_runtime::spawn_blocking(move || crate::tool_cli::discover_all_tool_clis(&custom))
+        .await
+        .map_err(|e| format!("探测工具 CLI 失败: {e}"))
+}
+
+#[tauri::command]
+pub fn upsert_custom_tool_cli(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut entry: ToolCliEntry,
+) -> Result<ToolCliEntry, String> {
+    if entry.id.trim().is_empty() {
+        entry.id = format!("custom-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    }
+    if entry.command.trim().is_empty() {
+        return Err("工具 CLI 命令或可执行路径不能为空".to_string());
+    }
+    if entry.name.trim().is_empty() {
+        entry.name = entry.command.clone();
+    }
+    if entry.created_at == 0 {
+        entry.created_at = chrono::Utc::now().timestamp();
+    }
+    entry.is_custom = true;
+    {
+        let db = state.db.lock();
+        db.upsert_custom_tool_cli(&entry)?;
+    }
+    let _ = app.emit("tool-clis-updated", ());
+    Ok(entry)
+}
+
+#[tauri::command]
+pub fn delete_custom_tool_cli(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    {
+        let db = state.db.lock();
+        db.delete_custom_tool_cli(&id)?;
+    }
+    let _ = app.emit("tool-clis-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn run_tool_cli_action(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tool_id: String,
+    args_template: Vec<String>,
+    param_values: Option<std::collections::HashMap<String, String>>,
+    cwd: Option<String>,
+    timeout_secs: Option<u64>,
+) -> Result<CliToolRunResult, String> {
+    let custom = state.db.lock().load_custom_tool_clis();
+    let params_map = param_values.unwrap_or_default();
+    let rendered = crate::tool_cli::render_args_template(&args_template, &params_map);
+    let tid = tool_id.clone();
+    let timeout = timeout_secs.unwrap_or(30);
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        crate::tool_cli::run_tool_cli(&tid, &rendered, cwd.as_deref(), &custom, timeout)
+    })
+    .await
+    .map_err(|e| format!("执行工具 CLI 失败: {e}"))??;
+
+    {
+        let db = state.db.lock();
+        let id = uuid::Uuid::new_v4().to_string();
+        let summary = format!(
+            "工具 CLI [{}] ({}ms, code={})",
+            res.tool_id, res.elapsed_ms, res.exit_code
+        );
+        let preview = if !res.stdout.is_empty() {
+            res.stdout.chars().take(400).collect::<String>()
+        } else {
+            res.stderr.chars().take(400).collect::<String>()
+        };
+        let _ = db.insert_agent_log(&id, "tool_cli", &summary, &preview, "");
+    }
+    let _ = app.emit("agent-logs-updated", ());
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn list_cli_tool_cards(state: State<'_, AppState>) -> Vec<CliToolCard> {
+    let saved = state.db.lock().load_cli_tool_cards();
+    let mut out = saved.clone();
+    for b in crate::tool_cli::builtin_cli_tool_cards() {
+        if !out.iter().any(|c| c.id == b.id) {
+            out.push(b);
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub fn upsert_cli_tool_card(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut card: CliToolCard,
+) -> Result<CliToolCard, String> {
+    let now = chrono::Utc::now().timestamp();
+    if card.id.trim().is_empty() {
+        card.id = format!("cli-card-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    }
+    if card.created_at == 0 {
+        card.created_at = now;
+    }
+    card.updated_at = now;
+    {
+        let db = state.db.lock();
+        db.upsert_cli_tool_card(&card)?;
+    }
+    let _ = app.emit("cli-cards-updated", ());
+    Ok(card)
+}
+
+#[tauri::command]
+pub fn delete_cli_tool_card(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    {
+        let db = state.db.lock();
+        db.delete_cli_tool_card(&id)?;
+    }
+    let _ = app.emit("cli-cards-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn generate_cli_tool_card(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    prompt: String,
+    save_immediately: Option<bool>,
+) -> Result<CliToolCard, String> {
+    let ai_cfg = state.settings.read().ai.clone();
+    let custom = state.db.lock().load_custom_tool_clis();
+    let card = crate::tool_cli::generate_cli_tool_card_smart(&ai_cfg, &prompt, &custom).await;
+    if save_immediately.unwrap_or(true) {
+        let db = state.db.lock();
+        db.upsert_cli_tool_card(&card)?;
+        let _ = app.emit("cli-cards-updated", ());
+    }
+    Ok(card)
+}
+
+#[tauri::command]
+pub fn list_cli_automations(state: State<'_, AppState>) -> Vec<CliAutomationRecipe> {
+    let saved = state.db.lock().load_cli_automations();
+    let mut out = saved.clone();
+    for b in crate::tool_cli::builtin_cli_automations() {
+        if !out.iter().any(|r| r.id == b.id) {
+            out.push(b);
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub fn upsert_cli_automation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut recipe: CliAutomationRecipe,
+) -> Result<CliAutomationRecipe, String> {
+    if recipe.id.trim().is_empty() {
+        recipe.id = format!("auto-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    }
+    if recipe.created_at == 0 {
+        recipe.created_at = chrono::Utc::now().timestamp();
+    }
+    {
+        let db = state.db.lock();
+        db.upsert_cli_automation(&recipe)?;
+    }
+    let _ = app.emit("cli-automations-updated", ());
+    Ok(recipe)
+}
+
+#[tauri::command]
+pub fn delete_cli_automation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    {
+        let db = state.db.lock();
+        db.delete_cli_automation(&id)?;
+    }
+    let _ = app.emit("cli-automations-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn run_cli_automation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    recipe_id: String,
+    cwd_override: Option<String>,
+) -> Result<CliAutomationRunResult, String> {
+    let (all_recipes, custom) = {
+        let db = state.db.lock();
+        let mut r = db.load_cli_automations();
+        for b in crate::tool_cli::builtin_cli_automations() {
+            if !r.iter().any(|x| x.id == b.id) {
+                r.push(b);
+            }
+        }
+        (r, db.load_custom_tool_clis())
+    };
+    let recipe = all_recipes
+        .into_iter()
+        .find(|r| r.id == recipe_id || r.name.contains(&recipe_id))
+        .ok_or_else(|| format!("未找到小龙虾自动化流程: {recipe_id}"))?;
+
+    let recipe_for_run = recipe.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        crate::tool_cli::run_cli_automation_recipe(&recipe_for_run, cwd_override.as_deref(), &custom)
+    })
+    .await
+    .map_err(|e| format!("执行自动化流程失败: {e}"))?;
+
+    {
+        let db = state.db.lock();
+        let status = if res.all_ok { "ok" } else { "partial_fail" };
+        let _ = db.update_cli_automation_run_status(&res.recipe_id, status);
+        let id = uuid::Uuid::new_v4().to_string();
+        let summary = format!(
+            "小龙虾自动化「{}」({}步 · {}ms)",
+            res.recipe_name,
+            res.steps.len(),
+            res.total_elapsed_ms
+        );
+        let detail = res
+            .steps
+            .iter()
+            .map(|s| {
+                format!(
+                    "[{}] {}: {}",
+                    if s.ok { "OK" } else { "ERR" },
+                    s.label,
+                    s.stdout
+                        .lines()
+                        .next()
+                        .unwrap_or(s.stderr.lines().next().unwrap_or("完成"))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let _ = db.insert_agent_log(&id, "automation", &summary, &detail, "");
+    }
+    let _ = app.emit("cli-automations-updated", ());
+    let _ = app.emit("agent-logs-updated", ());
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn trim_app_memory() -> bool {
+    tokio::task::spawn_blocking(win32_desktop::trim_process_working_set)
+        .await
+        .unwrap_or(false)
 }

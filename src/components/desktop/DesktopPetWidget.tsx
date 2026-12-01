@@ -43,6 +43,9 @@ function parsePetActions(raw: string): { cleanText: string; actions: ParsedActio
       let label = type;
       if (type === "ADD_TODO") label = `添加待办：${a}`;
       else if (type === "ADD_MEMO") label = `写入随心记：${a.slice(0, 26)}`;
+      else if (type === "GEN_CLI_CARD") label = `生成并放置 CLI 工具卡片：${a.slice(0, 22)}`;
+      else if (type === "RUN_AUTOMATION") label = `运行小龙虾自动化：${a || "系统健康巡检"}`;
+      else if (type === "OPEN_TOOL_HUB") label = "打开工具 CLI & 自动化控制中心";
       else if (type === "PROJECT_STATUS") label = "巡检开发项目进度";
       else if (type === "ORGANIZE_DOWNLOADS") label = "打开小龙虾文件整理预览";
       else if (type === "RUN_OPS") {
@@ -94,6 +97,8 @@ export const DesktopPetWidget: React.FC = () => {
   const updateMemo = useDeskStore((s) => s.updateMemo);
   const deleteMemo = useDeskStore((s) => s.deleteMemo);
   const placeMemoWidgetOnDesktop = useDeskStore((s) => s.placeMemoWidgetOnDesktop);
+  const generateCliToolCardFromPrompt = useDeskStore((s) => s.generateCliToolCardFromPrompt);
+  const cliAutomations = useDeskStore((s) => s.cliAutomations);
   const autoOrganizeDesktop = useDeskStore((s) => s.autoOrganizeDesktop);
   const openModal = useDeskStore((s) => s.openModal);
   const showToast = useDeskStore((s) => s.showToast);
@@ -251,6 +256,37 @@ export const DesktopPetWidget: React.FC = () => {
         showToast(`桌宠已帮你添加待办：${act.arg}`);
       } else if (act.type === "ADD_MEMO" && act.arg) {
         await addMemo(act.arg, "amber");
+      } else if (act.type === "GEN_CLI_CARD" && act.arg) {
+        const card = await generateCliToolCardFromPrompt(act.arg, true);
+        if (card) {
+          showToast(`已生成并放置 CLI 工具卡片「${card.title}」到桌面`);
+        }
+      } else if (act.type === "RUN_AUTOMATION") {
+        if (isTauri()) {
+          setOpsBusy(true);
+          setPetChatOpen(true, "ops");
+          try {
+            const res = await api.runCliAutomation(act.arg || "auto-daily-health");
+            setOpsResult(
+              `🦞 ${res.recipeName} (${res.allOk ? "全部成功" : "部分步骤异常"} · ${res.totalElapsedMs}ms)\n` +
+                res.steps
+                  .map(
+                    (s) =>
+                      `• [${s.ok ? "OK" : "ERR"}] ${s.label} (${s.elapsedMs}ms)\n${(
+                        s.stdout ||
+                        s.stderr ||
+                        "完成"
+                      ).slice(0, 300)}`
+                  )
+                  .join("\n\n")
+            );
+            showToast(`小龙虾自动化「${res.recipeName}」执行完成`);
+          } finally {
+            setOpsBusy(false);
+          }
+        }
+      } else if (act.type === "OPEN_TOOL_HUB") {
+        openModal("picoclaw_hub");
       } else if (act.type === "PROJECT_STATUS") {
         setPetChatOpen(true, "ops");
         if (isTauri()) {
@@ -331,6 +367,46 @@ export const DesktopPetWidget: React.FC = () => {
       const content = memoMatch[1].trim();
       return {
         reply: `咔嚓~ 已为你整理好这条随心记，点下方一键落库（支持 #标签 自动分类）！[[ACTION:ADD_MEMO:${content}]]`,
+        suggestAiConfig: false,
+      };
+    }
+
+    if (
+      (q.includes("卡片") || q.includes("工具卡") || low.includes("cli")) &&
+      (q.includes("生成") ||
+        q.includes("做") ||
+        q.includes("建") ||
+        q.includes("创建") ||
+        low.includes("docker") ||
+        low.includes("ffmpeg") ||
+        low.includes("git") ||
+        low.includes("adb") ||
+        low.includes("curl") ||
+        q.includes("端口") ||
+        q.includes("视频") ||
+        q.includes("工具"))
+    ) {
+      return {
+        reply: `没问题！我已根据你的需求与本机已接入的工具 CLI 规划好一张桌面交互式「CLI 工具卡片」，点击下方按钮即可一键生成并直接放到桌面使用~ [[ACTION:GEN_CLI_CARD:${q}]]`,
+        suggestAiConfig: false,
+      };
+    }
+
+    if (q.includes("自动化") || (q.includes("小龙虾") && (q.includes("巡检") || q.includes("清理") || q.includes("运行")))) {
+      const recipeId = q.includes("清理") || q.includes("瘦身")
+        ? "auto-clean-cache"
+        : q.includes("git") || q.includes("代码")
+        ? "auto-git-review"
+        : "auto-daily-health";
+      return {
+        reply: `小龙虾 PicoClaw 轻量化自动化流水线已就绪！点击下方即可按步骤自动执行并生成完整审计报告。[[ACTION:RUN_AUTOMATION:${recipeId}]]`,
+        suggestAiConfig: false,
+      };
+    }
+
+    if (q.includes("工具箱") || q.includes("工具中心") || q.includes("接入cli")) {
+      return {
+        reply: "为你打开「工具 CLI & 小龙虾自动化控制中心」，可以注册任意本机 CLI 工具或一键生成桌面工具卡！[[ACTION:OPEN_TOOL_HUB]]",
         suggestAiConfig: false,
       };
     }
@@ -856,6 +932,48 @@ export const DesktopPetWidget: React.FC = () => {
                 </div>
               )}
 
+              {cliAutomations.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <div className="text-[10px] font-semibold text-[var(--dg-fg-muted)]">
+                    小龙虾多步自动化 ({cliAutomations.length})
+                  </div>
+                  {cliAutomations.slice(0, 3).map((rec) => (
+                    <button
+                      key={rec.id}
+                      disabled={opsBusy}
+                      onClick={async () => {
+                        setOpsBusy(true);
+                        try {
+                          const res = await api.runCliAutomation(rec.id);
+                          setOpsResult(
+                            `${rec.icon || "🦞"} ${res.recipeName} (${res.allOk ? "OK" : "部分异常"} · ${res.totalElapsedMs}ms)\n` +
+                              res.steps
+                                .map((s) => `[${s.ok ? "OK" : "ERR"}] ${s.label}: ${(s.stdout || s.stderr || "完成").split("\n")[0]}`)
+                                .join("\n")
+                          );
+                          showToast(`自动化「${res.recipeName}」完成`);
+                        } catch (e) {
+                          showToast(String(e));
+                        } finally {
+                          setOpsBusy(false);
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-50"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-[11px] truncate">
+                          {rec.icon || "🦞"} {rec.name}
+                        </div>
+                        <div className="text-[9.5px] text-[var(--dg-fg-muted)] truncate">
+                          {rec.steps.length} 个步骤 · 一键自动执行
+                        </div>
+                      </div>
+                      <Zap className="w-3.5 h-3.5 text-[#FF9500] shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {opsResult && (
                 <pre className="rounded-xl bg-[var(--dg-input-bg)] border border-[var(--dg-divider)] p-2.5 text-[10.5px] font-mono whitespace-pre-wrap break-words text-[var(--dg-fg-sec)] max-h-40 overflow-y-auto dg-scroll">
                   {opsResult}
@@ -973,10 +1091,11 @@ export const DesktopPetWidget: React.FC = () => {
                 </div>
                 <div className="flex flex-wrap justify-center gap-1.5 mt-1">
                   {[
+                    "生成 Docker 容器运维卡片",
+                    "生成 FFmpeg 视频压缩卡片",
+                    "运行小龙虾每日系统健康巡检",
                     "我电脑现在卡不卡？",
                     "帮我记一条待办：整理本周工作总结",
-                    "切换深空灰模式",
-                    "打开终端",
                   ].map((chip) => (
                     <button
                       key={chip}

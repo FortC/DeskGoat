@@ -48,6 +48,12 @@ fn print_help() {
   launch <路径|网址>                 智能打开目标（若已运行则直接切出）
   spotlight [初始查询]               呼出 Spotlight 搜索框
   organize                           一键智能整理桌面
+  tools                              列出本机探测与自定义注册的工具 CLI（git/docker/ffmpeg 等）
+  tool-run <toolId> [args...]        安全执行已注册的本机工具 CLI 命令
+  cli-cards                          列出桌面 CLI 工具快捷卡片
+  cli-card-gen <自然语言需求>        根据自然语言生成桌面 CLI 工具快捷卡片
+  automations                        列出轻量化小龙虾多步 CLI 自动化流程
+  automation-run <id|名称> [目录]    运行指定的小龙虾多步自动化流程
   toast <文本>                       在 DeskGoat 桌面弹出轻提示
   mcp                                启动标准 MCP Server（JSON-RPC 2.0 stdio，供大模型接入）
   mcp-config                         输出可直接粘贴给 Antigravity / Claude / Cursor 的 MCP 配置 JSON
@@ -194,6 +200,31 @@ fn offline_fallback(method: &str, params: &Value) -> Option<Value> {
             let proj = params.get("projectPath").and_then(|v| v.as_str());
             let (summary, detail) = crate::picoclaw_agent::run_safe_ops_action(op, proj).ok()?;
             Some(json!({ "op": op, "summary": summary, "detail": detail }))
+        }
+        "tools.list" => {
+            let db = Database::open_default().ok()?;
+            let custom = db.load_custom_tool_clis();
+            serde_json::to_value(crate::tool_cli::discover_all_tool_clis(&custom)).ok()
+        }
+        "cli_cards.list" => {
+            let db = Database::open_default().ok()?;
+            let mut list = db.load_cli_tool_cards();
+            for b in crate::tool_cli::builtin_cli_tool_cards() {
+                if !list.iter().any(|c| c.id == b.id) {
+                    list.push(b);
+                }
+            }
+            serde_json::to_value(list).ok()
+        }
+        "automations.list" => {
+            let db = Database::open_default().ok()?;
+            let mut list = db.load_cli_automations();
+            for b in crate::tool_cli::builtin_cli_automations() {
+                if !list.iter().any(|r| r.id == b.id) {
+                    list.push(b);
+                }
+            }
+            serde_json::to_value(list).ok()
         }
         _ => None,
     }
@@ -378,6 +409,23 @@ pub fn run_cli(args: &[String]) -> i32 {
             let op = positional.get(1).cloned().unwrap_or_else(|| "disk_usage".to_string());
             let proj = positional.get(2).cloned();
             call_or_offline("ops.run", json!({ "op": op, "projectPath": proj }))
+        }
+        "tools" => call_or_offline("tools.list", json!({})),
+        "tool-run" => {
+            let tid = positional.get(1).cloned().unwrap_or_default();
+            let extra_args: Vec<String> = positional.iter().skip(2).cloned().collect();
+            call_live_bridge("tools.run", json!({ "toolId": tid, "args": extra_args }))
+        }
+        "cli-cards" => call_or_offline("cli_cards.list", json!({})),
+        "cli-card-gen" => {
+            let prompt = positional[1..].join(" ");
+            call_live_bridge("cli_cards.generate", json!({ "prompt": prompt }))
+        }
+        "automations" => call_or_offline("automations.list", json!({})),
+        "automation-run" => {
+            let rid = positional.get(1).cloned().unwrap_or_else(|| "auto-daily-health".to_string());
+            let cwd = positional.get(2).cloned();
+            call_live_bridge("automations.run", json!({ "recipeId": rid, "cwd": cwd }))
         }
         _ => {
             eprintln!("未知命令: {cmd}（运行 deskgoat-cli --help 查看全部命令）");

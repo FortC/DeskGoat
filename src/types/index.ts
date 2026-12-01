@@ -55,6 +55,26 @@ export interface AppSettings {
   picoclawPath?: string;
   updateChannel?: "stable" | "beta" | string;
   autoCheckUpdates?: boolean;
+  performanceMode?: "vivid" | "balanced" | "eco" | string;
+  telemetryIntervalMs?: number;
+  autoMemoryTrim?: boolean;
+  enableAnimations?: boolean;
+  dockMagnify?: boolean;
+  dockShowTelemetry?: boolean;
+  dockHideDelayMs?: number;
+  imBannerEnabled?: boolean;
+  imBannerDurationSec?: number;
+  imBadgeBounce?: boolean;
+  desktopDoubleClickAction?:
+    | "none"
+    | "spotlight"
+    | "memo"
+    | "toggle_widgets"
+    | "native_mode"
+    | "pet_chat"
+    | string;
+  cliConfirmMutating?: boolean;
+  defaultCliAgent?: "auto" | "agy" | "picoclaw" | "claude" | "codex" | "gemini" | string;
   wallpaper: WallpaperConfig;
   ai: AiProviderConfig;
 }
@@ -79,7 +99,8 @@ export type WidgetType =
   | "todo"
   | "calendar"
   | "ai_card"
-  | "memo";
+  | "memo"
+  | "cli_tool_card";
 
 export interface WidgetRecord {
   id: string;
@@ -232,6 +253,9 @@ export interface FullWorkspaceState {
   aiPets?: AiPet[];
   memos?: QuickMemo[];
   devProjects?: DevProject[];
+  customToolClis?: ToolCliEntry[];
+  cliToolCards?: CliToolCard[];
+  cliAutomations?: CliAutomationRecipe[];
 }
 
 export interface BackupSnapshotInfo {
@@ -478,4 +502,104 @@ export interface ExternalCliRunResult {
   stdout: string;
   stderr: string;
   elapsedMs: number;
+}
+
+export interface ToolCliEntry {
+  id: string;
+  name: string;
+  command: string;
+  resolvedPath: string;
+  category: "dev" | "ops" | "media" | "files" | "system" | "custom" | string;
+  description: string;
+  installed: boolean;
+  isCustom: boolean;
+  defaultCwd: string;
+  safetyLevel: "readonly" | "mutating" | string;
+  enabled: boolean;
+  createdAt: number;
+}
+
+export interface CliCardParam {
+  name: string;
+  label: string;
+  placeholder: string;
+  defaultValue: string;
+  kind: "text" | "path" | "folder" | "select" | string;
+  options: string[];
+}
+
+export interface CliCardAction {
+  id: string;
+  label: string;
+  description: string;
+  toolId: string;
+  argsTemplate: string[];
+  safety: "readonly" | "mutating" | string;
+}
+
+export interface CliToolCard {
+  id: string;
+  title: string;
+  description: string;
+  toolId: string;
+  icon: string;
+  accentColor: string;
+  defaultCwd: string;
+  params: CliCardParam[];
+  actions: CliCardAction[];
+  prompt: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CliToolRunResult {
+  toolId: string;
+  commandPreview: string;
+  cwd: string;
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  elapsedMs: number;
+  timedOut: boolean;
+}
+
+export interface CliAutomationStep {
+  id: string;
+  label: string;
+  toolId: string;
+  args: string[];
+  cwd: string;
+  safety: "readonly" | "mutating" | string;
+  continueOnError: boolean;
+}
+
+export interface CliAutomationRecipe {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  defaultCwd: string;
+  steps: CliAutomationStep[];
+  lastRunAt: number | null;
+  lastStatus: string;
+  createdAt: number;
+}
+
+export interface CliAutomationStepResult {
+  stepId: string;
+  label: string;
+  commandPreview: string;
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  elapsedMs: number;
+  ok: boolean;
+}
+
+export interface CliAutomationRunResult {
+  recipeId: string;
+  recipeName: string;
+  allOk: boolean;
+  totalElapsedMs: number;
+  steps: CliAutomationStepResult[];
 }

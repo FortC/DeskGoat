@@ -49,11 +49,15 @@
 - **桌宠三模合一抽屉（`Alt + P` / `Alt + M`）**：集 **`💬 AI 对话`**、**`🦞 小龙虾运维`** 与 **`📝 随心记`** 于一体。小龙虾支持**预览 → 安全归类 → 一键撤销还原**整理下载/文档/自定义文件夹（带 `.git` 与系统根目录安全护栏），以及磁盘空间、开发端口、`git status/log/pull` 与缓存清理巡检。
 - **随心记（Quick Memo）**：独立桌面毛玻璃小组件 + `Alt + M` 快捷键 + Spotlight `memo <内容>` + CLI/MCP 全打通，支持自动 `#标签` 归类、彩色标记、置顶、搜索与一键转为桌面待办。
 
-### 8. 合规外部 AI CLI 项目进度中心 + 原生 CLI & 25 工具 MCP Server
-- **合规接入官方原生 CLI 管理开发项目进度**：纯本地零配额展示已登记项目的 Git 分支、未提交改动、领先/落后提交与技术栈；严格调用本机官方安装的 **Google Antigravity CLI (`agy --print --mode plan`)**、**PicoClaw (`picoclaw agent -m`)**、**Claude Code**、**Codex**、**Gemini CLI**（零 Token 抓取、零后台轮询，安全合规），支持终端交互启动与一键官方 `agy mcp add deskgoat` 注册。
-- **独立命令行工具（`deskgoat-cli.exe`）与标准 MCP Server（25 工具 + 7 类资源）**：
+### 8. 合规外部 AI CLI 项目进度中心 + 可扩展工具 CLI 卡片、小龙虾自动化与 30 工具 MCP Server
+- **合规接入官方原生 AI 智能体 CLI**：纯本地零配额展示已登记项目的 Git 分支、未提交改动、领先/落后提交与技术栈；严格调用本机官方安装的 **Google Antigravity CLI (`agy --print --mode plan`)**、**PicoClaw (`picoclaw agent -m`)**、**Claude Code**、**Codex**、**Gemini CLI**（零 Token 抓取、零后台轮询，安全合规），支持终端交互启动与一键官方 `agy mcp add deskgoat` 注册。
+- **可扩展本机工具 CLI 接入 + 桌宠对话生成桌面 CLI 工具卡片 + 小龙虾多步自动化**：自动探测本机 20+ 常用工具 CLI（`git` / `docker` / `ffmpeg` / `python` / `node` / `cargo` / `adb` / `curl` / `rg` / `7z` / `powershell` 等）并支持自定义接入任意可执行工具；可直接和桌宠对话或通过 AI 一键生成**零额外进程桌面 CLI 工具卡片**（带参数选择、修改类操作安全确认、超时防卡死与输出一键转随心记/待办），亦可通过轻量化小龙虾串联多步 CLI 自动化流水线。
+- **独立命令行工具（`deskgoat-cli.exe`）与标准 MCP Server（30 工具 + 9 类资源）**：
   ```powershell
   deskgoat-cli status --json                    # 查看系统 CPU/内存/窗口与未读状态
+  deskgoat-cli tools                            # 列出本机探测与自定义注册的工具 CLI
+  deskgoat-cli cli-card-gen "Docker 容器运维卡"  # 生成桌面 CLI 工具快捷卡片
+  deskgoat-cli automation-run auto-daily-health # 运行轻量化小龙虾多步自动化巡检
   deskgoat-cli memo-add "明天评审发布清单 #工作" # 快速写入随心记
   deskgoat-cli todo-add "18:00 评审发布清单"     # 快速添加桌面待办
   deskgoat-cli project-status                   # 零配额巡检已登记开发项目 Git 进度
@@ -82,8 +86,8 @@
 ## 安装
 
 ### 方式一：直接下载 Windows 安装包（推荐，内置灰度增量自动更新）
-- **高速直链（HTTPS）**：[DeskGoat_1.4.1_x64-setup.exe](https://www.clblog.online/dl/v1/installer/deskgoat/windows-x64/latest)
-- **GitHub Releases**：前往 [Releases 页面](https://github.com/FortC/DeskGoat/releases) 下载 `DeskGoat_1.4.1_x64-setup.exe`（标准安装版）、便携压缩包（内含 `deskgoat-cli.exe`）或独立 `deskgoat-cli.exe`。
+- **高速直链（HTTPS）**：[DeskGoat_1.5.0_x64-setup.exe](https://www.clblog.online/dl/v1/installer/deskgoat/windows-x64/latest)
+- **GitHub Releases**：前往 [Releases 页面](https://github.com/FortC/DeskGoat/releases) 下载 `DeskGoat_1.5.0_x64-setup.exe`（标准安装版）、便携压缩包（内含 `deskgoat-cli.exe`）或独立 `deskgoat-cli.exe`。
 - **应用内灰度增量更新**：安装后可在「系统偏好设置 → 关于与灰度更新」查看匿名灰度分组、切换 `stable` / `beta` 通道并一键差异块增量升级。
 
 > 运行环境：Windows 10 (1903+) / Windows 11 x64（系统自带 Microsoft Edge WebView2 运行时即可开箱使用）。

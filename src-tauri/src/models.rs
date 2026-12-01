@@ -78,6 +78,12 @@ fn default_pet_scale() -> f32 { 1.0 }
 fn default_dock_scale() -> f32 { 1.12 }
 fn default_dock_max_running() -> i32 { 10 }
 fn default_update_channel() -> String { "stable".to_string() }
+fn default_performance_mode() -> String { "balanced".to_string() }
+fn default_telemetry_interval() -> i32 { 2500 }
+fn default_dock_hide_delay() -> i32 { 360 }
+fn default_im_banner_sec() -> i32 { 6 }
+fn default_dblclick_action() -> String { "none".to_string() }
+fn default_cli_agent() -> String { "auto".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -172,6 +178,45 @@ pub struct AppSettings {
     /// Silently check for gray-rollout updates shortly after startup
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
+    /// Performance / power profile: "vivid" | "balanced" | "eco"
+    #[serde(default = "default_performance_mode")]
+    pub performance_mode: String,
+    /// Hardware telemetry polling interval in ms (1500 - 10000)
+    #[serde(default = "default_telemetry_interval")]
+    pub telemetry_interval_ms: i32,
+    /// Automatically trim idle Win32 working-set RAM when occluded or entering native Windows standby
+    #[serde(default = "default_true")]
+    pub auto_memory_trim: bool,
+    /// Master switch for UI spring animations & micro-transitions
+    #[serde(default = "default_true")]
+    pub enable_animations: bool,
+    /// Enable macOS Dock icon hover magnification effect
+    #[serde(default = "default_true")]
+    pub dock_magnify: bool,
+    /// Show CPU/RAM live telemetry pill at the right side of Dock
+    #[serde(default = "default_true")]
+    pub dock_show_telemetry: bool,
+    /// Delay (ms) before auto-hidden Dock retracts after pointer leaves (150 - 1200)
+    #[serde(default = "default_dock_hide_delay")]
+    pub dock_hide_delay_ms: i32,
+    /// Show floating desktop banner when an IM app receives a new message
+    #[serde(default = "default_true")]
+    pub im_banner_enabled: bool,
+    /// Seconds the IM floating banner stays visible (3 - 12)
+    #[serde(default = "default_im_banner_sec")]
+    pub im_banner_duration_sec: i32,
+    /// Bounce animation on Dock icons with unread IM messages
+    #[serde(default = "default_true")]
+    pub im_badge_bounce: bool,
+    /// Action when double-clicking empty desktop space: "none" | "spotlight" | "memo" | "toggle_widgets" | "native_mode" | "pet_chat"
+    #[serde(default = "default_dblclick_action")]
+    pub desktop_double_click_action: String,
+    /// Require explicit confirmation before running mutating CLI tool commands
+    #[serde(default = "default_true")]
+    pub cli_confirm_mutating: bool,
+    /// Default AI CLI agent ("auto" | "agy" | "picoclaw" | "claude" | "codex" | "gemini")
+    #[serde(default = "default_cli_agent")]
+    pub default_cli_agent: String,
     pub wallpaper: WallpaperConfig,
     pub ai: AiProviderConfig,
 }
@@ -214,6 +259,19 @@ impl Default for AppSettings {
             picoclaw_path: String::new(),
             update_channel: default_update_channel(),
             auto_check_updates: true,
+            performance_mode: default_performance_mode(),
+            telemetry_interval_ms: default_telemetry_interval(),
+            auto_memory_trim: true,
+            enable_animations: true,
+            dock_magnify: true,
+            dock_show_telemetry: true,
+            dock_hide_delay_ms: default_dock_hide_delay(),
+            im_banner_enabled: true,
+            im_banner_duration_sec: default_im_banner_sec(),
+            im_badge_bounce: true,
+            desktop_double_click_action: default_dblclick_action(),
+            cli_confirm_mutating: true,
+            default_cli_agent: default_cli_agent(),
             wallpaper: WallpaperConfig::default(),
             ai: AiProviderConfig::default(),
         }
@@ -410,6 +468,12 @@ pub struct FullWorkspaceState {
     pub memos: Vec<QuickMemo>,
     #[serde(default)]
     pub dev_projects: Vec<DevProject>,
+    #[serde(default)]
+    pub custom_tool_clis: Vec<ToolCliEntry>,
+    #[serde(default)]
+    pub cli_tool_cards: Vec<CliToolCard>,
+    #[serde(default)]
+    pub cli_automations: Vec<CliAutomationRecipe>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -663,4 +727,171 @@ pub struct ExternalCliRunResult {
     pub stdout: String,
     pub stderr: String,
     pub elapsed_ms: u64,
+}
+
+/// Extensible Utility / Developer Tool CLI entry (auto-discovered or user-registered).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCliEntry {
+    pub id: String,
+    pub name: String,
+    /// Executable name on PATH or absolute path (e.g., "docker", "ffmpeg", "C:\\Tools\\mycli.exe")
+    pub command: String,
+    /// Resolved absolute path if installed on this machine
+    #[serde(default)]
+    pub resolved_path: String,
+    /// "dev" | "ops" | "media" | "files" | "system" | "custom"
+    pub category: String,
+    pub description: String,
+    #[serde(default)]
+    pub installed: bool,
+    #[serde(default)]
+    pub is_custom: bool,
+    #[serde(default)]
+    pub default_cwd: String,
+    /// Default safety classification: "readonly" | "mutating"
+    #[serde(default = "default_tool_safety")]
+    pub safety_level: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+fn default_tool_safety() -> String {
+    "readonly".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliCardParam {
+    pub name: String,
+    pub label: String,
+    #[serde(default)]
+    pub placeholder: String,
+    #[serde(default)]
+    pub default_value: String,
+    /// "text" | "path" | "folder" | "select"
+    #[serde(default = "default_param_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub options: Vec<String>,
+}
+
+fn default_param_kind() -> String {
+    "text".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliCardAction {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    /// Optional override tool_id per action (defaults to parent card's tool_id)
+    #[serde(default)]
+    pub tool_id: String,
+    /// Safe tokenized argv list with `{{param}}` placeholders (zero shell-injection!)
+    pub args_template: Vec<String>,
+    /// "readonly" | "mutating"
+    #[serde(default = "default_tool_safety")]
+    pub safety: String,
+}
+
+/// Zero-iframe native desktop interactive CLI Tool Card (AI-generated or template-created).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliToolCard {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub tool_id: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub accent_color: String,
+    #[serde(default)]
+    pub default_cwd: String,
+    #[serde(default)]
+    pub params: Vec<CliCardParam>,
+    #[serde(default)]
+    pub actions: Vec<CliCardAction>,
+    #[serde(default)]
+    pub prompt: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliToolRunResult {
+    pub tool_id: String,
+    pub command_preview: String,
+    pub cwd: String,
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub elapsed_ms: u64,
+    pub timed_out: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliAutomationStep {
+    pub id: String,
+    pub label: String,
+    /// Tool CLI id (e.g., "git", "docker", "powershell") OR built-in PicoClaw op ("picoclaw:disk_usage" / "picoclaw:port_scan" / "picoclaw:clean_temp")
+    pub tool_id: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub cwd: String,
+    #[serde(default = "default_tool_safety")]
+    pub safety: String,
+    #[serde(default)]
+    pub continue_on_error: bool,
+}
+
+/// Reusable lightweight PicoClaw multi-step CLI automation recipe.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliAutomationRecipe {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub default_cwd: String,
+    #[serde(default)]
+    pub steps: Vec<CliAutomationStep>,
+    #[serde(default)]
+    pub last_run_at: Option<i64>,
+    #[serde(default)]
+    pub last_status: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliAutomationStepResult {
+    pub step_id: String,
+    pub label: String,
+    pub command_preview: String,
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub elapsed_ms: u64,
+    pub ok: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliAutomationRunResult {
+    pub recipe_id: String,
+    pub recipe_name: String,
+    pub all_ok: bool,
+    pub total_elapsed_ms: u64,
+    pub steps: Vec<CliAutomationStepResult>,
 }

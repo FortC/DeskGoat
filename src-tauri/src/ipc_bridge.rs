@@ -818,6 +818,97 @@ fn dispatch_method(app: &AppHandle, method: &str, params: &Value) -> Result<Valu
             Ok(json!({ "op": op, "summary": title, "detail": detail }))
         }
 
+        "tools.list" => {
+            let custom = state.db.lock().load_custom_tool_clis();
+            let list = crate::tool_cli::discover_all_tool_clis(&custom);
+            serde_json::to_value(list).map_err(|e| e.to_string())
+        }
+
+        "tools.run" => {
+            let tool_id = params
+                .get("toolId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            let args: Vec<String> = params
+                .get("args")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let cwd = params.get("cwd").and_then(|v| v.as_str());
+            let custom = state.db.lock().load_custom_tool_clis();
+            let res = crate::tool_cli::run_tool_cli(tool_id, &args, cwd, &custom, 30)?;
+            serde_json::to_value(res).map_err(|e| e.to_string())
+        }
+
+        "cli_cards.list" => {
+            let mut list = state.db.lock().load_cli_tool_cards();
+            for b in crate::tool_cli::builtin_cli_tool_cards() {
+                if !list.iter().any(|c| c.id == b.id) {
+                    list.push(b);
+                }
+            }
+            serde_json::to_value(list).map_err(|e| e.to_string())
+        }
+
+        "cli_cards.generate" => {
+            let prompt = params
+                .get("prompt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if prompt.is_empty() {
+                return Err("missing prompt for cli tool card generation".to_string());
+            }
+            let custom = state.db.lock().load_custom_tool_clis();
+            let card = crate::tool_cli::generate_local_cli_tool_card(prompt, &custom);
+            {
+                let db = state.db.lock();
+                db.upsert_cli_tool_card(&card)?;
+            }
+            let _ = app.emit("cli-cards-updated", ());
+            serde_json::to_value(card).map_err(|e| e.to_string())
+        }
+
+        "automations.list" => {
+            let mut list = state.db.lock().load_cli_automations();
+            for b in crate::tool_cli::builtin_cli_automations() {
+                if !list.iter().any(|r| r.id == b.id) {
+                    list.push(b);
+                }
+            }
+            serde_json::to_value(list).map_err(|e| e.to_string())
+        }
+
+        "automations.run" => {
+            let recipe_id = params
+                .get("recipeId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("auto-daily-health");
+            let cwd = params.get("cwd").and_then(|v| v.as_str());
+            let (recipes, custom) = {
+                let db = state.db.lock();
+                let mut r = db.load_cli_automations();
+                for b in crate::tool_cli::builtin_cli_automations() {
+                    if !r.iter().any(|x| x.id == b.id) {
+                        r.push(b);
+                    }
+                }
+                (r, db.load_custom_tool_clis())
+            };
+            let recipe = recipes
+                .into_iter()
+                .find(|r| r.id == recipe_id || r.name.contains(recipe_id))
+                .ok_or_else(|| format!("automation recipe not found: {recipe_id}"))?;
+            let res = crate::tool_cli::run_cli_automation_recipe(&recipe, cwd, &custom);
+            let _ = app.emit("cli-automations-updated", ());
+            serde_json::to_value(res).map_err(|e| e.to_string())
+        }
+
         _ => Err(format!("unknown bridge method: {method}")),
     }
 }
@@ -833,7 +924,7 @@ pub fn call_live_bridge(method: &str, params: Value) -> Result<Value, String> {
         Duration::from_millis(800),
     )
     .map_err(|_| "无法连接正在运行的 DeskGoat 实例（请确认 DeskGoat 已启动）".to_string())?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(6)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(35)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
 
     let req = json!({

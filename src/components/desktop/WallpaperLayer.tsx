@@ -177,6 +177,9 @@ export const WallpaperLayer: React.FC = () => {
   const wallpaper = useDeskStore((s) => s.settings.wallpaper);
   const glassBlur = useDeskStore((s) => s.settings.glassBlur ?? 16);
   const glassSaturation = useDeskStore((s) => s.settings.glassSaturation ?? 165);
+  const lowSpecMode = useDeskStore(
+    (s) => Boolean(s.settings.lowSpecMode) || s.settings.performanceMode === "eco"
+  );
   const mediaPaused = useDeskStore((s) => s.mediaPaused);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -211,7 +214,7 @@ export const WallpaperLayer: React.FC = () => {
     wallpaper.mode === "image" ? mediaUrl : wallpaper.mode === "preset" ? presetImg : null;
 
   useSharedFrostedWallpaper(
-    wallpaper.mode === "video",
+    wallpaper.mode === "video" || lowSpecMode,
     activeStaticImg,
     wallpaper.presetId,
     wallpaper.fit,

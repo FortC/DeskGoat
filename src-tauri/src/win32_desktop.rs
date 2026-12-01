@@ -74,11 +74,12 @@ mod win_impl {
         CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER,
         COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, STGM_READ,
     };
+    use windows::Win32::System::Memory::SetProcessWorkingSetSizeEx;
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows::Win32::System::Threading::{
-        AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
-        WaitForSingleObject, INFINITE, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SYNCHRONIZE,
+        AttachThreadInput, GetCurrentProcess, GetCurrentThreadId, OpenProcess,
+        QueryFullProcessImageNameW, WaitForSingleObject, INFINITE, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     };
     use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -1799,6 +1800,20 @@ mod win_impl {
         Ok(())
     }
 
+    /// Politely hints Windows Memory Manager to trim cold startup pages from DeskGoat's working set
+    /// when occluded behind fullscreen apps, in Native Windows standby, or on explicit user click.
+    pub fn trim_process_working_set() -> bool {
+        unsafe {
+            SetProcessWorkingSetSizeEx(
+                GetCurrentProcess(),
+                usize::MAX,
+                usize::MAX,
+                windows::Win32::System::Memory::SETPROCESSWORKINGSETSIZEEX_FLAGS(0),
+            )
+            .is_ok()
+        }
+    }
+
     pub fn reveal_in_explorer(path: &str) -> Result<(), String> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -1949,6 +1964,10 @@ pub fn toggle_native_taskbar_peek() {}
 pub fn check_tray_peek_auto_rehide() {}
 #[cfg(not(target_os = "windows"))]
 pub fn send_win_chord(_vk_ascii: u8) {}
+#[cfg(not(target_os = "windows"))]
+pub fn trim_process_working_set() -> bool {
+    false
+}
 #[cfg(not(target_os = "windows"))]
 pub fn focus_process_window(_target_pid: u32) -> bool {
     false

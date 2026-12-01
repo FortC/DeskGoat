@@ -248,6 +248,52 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["op"]
             }
+        },
+        {
+            "name": "deskgoat_list_tool_clis",
+            "description": "列出本机自动探测到的工具 CLI（git/docker/ffmpeg/python/node/cargo/adb/curl/powershell 等）以及用户自定义注册的工具 CLI。",
+            "inputSchema": { "type": "object", "properties": {}, "required": [] }
+        },
+        {
+            "name": "deskgoat_run_tool_cli",
+            "description": "安全执行一个已注册的本机工具 CLI 命令（带安全护栏与超时保护，直接 argv 调用零 Shell 注入）。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "toolId": { "type": "string", "description": "工具 CLI ID（如 git / docker / curl / powershell 或自定义 ID）" },
+                    "args": { "type": "array", "items": { "type": "string" }, "description": "命令参数数组" },
+                    "cwd": { "type": "string", "description": "可选工作目录" }
+                },
+                "required": ["toolId"]
+            }
+        },
+        {
+            "name": "deskgoat_generate_cli_card",
+            "description": "根据自然语言描述生成一张桌面「CLI 工具快捷卡片」并保存到 DeskGoat（支持 Docker/Git/FFmpeg/ADB/cURL/端口排查/自定义 CLI）。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "prompt": { "type": "string", "description": "想要的 CLI 工具卡片需求描述" }
+                },
+                "required": ["prompt"]
+            }
+        },
+        {
+            "name": "deskgoat_list_automations",
+            "description": "列出轻量化小龙虾 PicoClaw 多步 CLI 自动化流程列表。",
+            "inputSchema": { "type": "object", "properties": {}, "required": [] }
+        },
+        {
+            "name": "deskgoat_run_automation",
+            "description": "运行指定的小龙虾 PicoClaw 多步 CLI 自动化流程（如 auto-daily-health / auto-git-review / auto-clean-cache 或自定义流程 ID）。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "recipeId": { "type": "string", "description": "自动化流程 ID 或名称关键词" },
+                    "cwd": { "type": "string", "description": "可选覆盖工作目录" }
+                },
+                "required": ["recipeId"]
+            }
         }
     ])
 }
@@ -260,7 +306,9 @@ fn resource_definitions() -> Value {
         { "uri": "deskgoat://todos", "name": "Desktop Todos", "mimeType": "application/json", "description": "DeskGoat desktop todo items" },
         { "uri": "deskgoat://pets", "name": "AI Desktop Pets", "mimeType": "application/json", "description": "Active and custom AI desktop pets" },
         { "uri": "deskgoat://memos", "name": "Quick Memos", "mimeType": "application/json", "description": "DeskGoat Quick Memo notes and tags" },
-        { "uri": "deskgoat://projects", "name": "Dev Projects Progress", "mimeType": "application/json", "description": "Live Git branch, dirty file count, and recent commit progress for registered dev projects" }
+        { "uri": "deskgoat://projects", "name": "Dev Projects Progress", "mimeType": "application/json", "description": "Live Git branch, dirty file count, and recent commit progress for registered dev projects" },
+        { "uri": "deskgoat://tool-clis", "name": "Registered Tool CLIs", "mimeType": "application/json", "description": "Auto-discovered and user-registered Windows utility CLI tools" },
+        { "uri": "deskgoat://automations", "name": "PicoClaw CLI Automations", "mimeType": "application/json", "description": "Reusable multi-step PicoClaw CLI automation recipes" }
     ])
 }
 
@@ -299,6 +347,11 @@ fn dispatch_tool(name: &str, args: &Value) -> Result<Value, String> {
         "deskgoat_list_projects" => call_live_bridge("projects.list", json!({})),
         "deskgoat_project_progress" => call_live_bridge("projects.status", json!({})),
         "deskgoat_run_ops" => call_live_bridge("ops.run", args.clone()),
+        "deskgoat_list_tool_clis" => call_live_bridge("tools.list", json!({})),
+        "deskgoat_run_tool_cli" => call_live_bridge("tools.run", args.clone()),
+        "deskgoat_generate_cli_card" => call_live_bridge("cli_cards.generate", args.clone()),
+        "deskgoat_list_automations" => call_live_bridge("automations.list", json!({})),
+        "deskgoat_run_automation" => call_live_bridge("automations.run", args.clone()),
         _ => Err(format!("Unknown DeskGoat MCP tool: {name}")),
     }
 }
@@ -376,6 +429,8 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
                 "deskgoat://pets" => Some("pets.list"),
                 "deskgoat://memos" => Some("memos.list"),
                 "deskgoat://projects" => Some("projects.status"),
+                "deskgoat://tool-clis" => Some("tools.list"),
+                "deskgoat://automations" => Some("automations.list"),
                 _ => None,
             };
             match bridge_method {
@@ -461,12 +516,15 @@ mod tests {
         }))
         .expect("tools response");
         let list = tools["result"]["tools"].as_array().expect("tools array");
-        assert!(list.len() >= 25);
+        assert!(list.len() >= 30);
         assert!(list.iter().any(|t| t["name"] == "deskgoat_create_pet"));
         assert!(list.iter().any(|t| t["name"] == "deskgoat_list_unread_alerts"));
         assert!(list.iter().any(|t| t["name"] == "deskgoat_focus_window"));
         assert!(list.iter().any(|t| t["name"] == "deskgoat_add_memo"));
         assert!(list.iter().any(|t| t["name"] == "deskgoat_project_progress"));
+        assert!(list.iter().any(|t| t["name"] == "deskgoat_list_tool_clis"));
+        assert!(list.iter().any(|t| t["name"] == "deskgoat_generate_cli_card"));
+        assert!(list.iter().any(|t| t["name"] == "deskgoat_run_automation"));
 
         let res = handle_mcp_request(&json!({
             "jsonrpc": "2.0",
@@ -474,6 +532,6 @@ mod tests {
             "method": "resources/list"
         }))
         .expect("resources response");
-        assert_eq!(res["result"]["resources"].as_array().unwrap().len(), 7);
+        assert_eq!(res["result"]["resources"].as_array().unwrap().len(), 9);
     }
 }

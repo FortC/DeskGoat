@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import {
+  Box,
   CheckCircle2,
+  Cpu,
   FolderKanban,
   FolderPlus,
   GitBranch,
@@ -17,20 +19,27 @@ import {
   StickyNote,
   Terminal,
   Trash2,
+  Wand2,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import { useDeskStore } from "../../store/useDeskStore";
 import { api, isTauri } from "../../lib/tauri";
 import type {
   AgentActionLog,
+  CliAutomationRecipe,
+  CliAutomationRunResult,
+  CliAutomationStep,
+  CliToolCard,
   DevProjectStatus,
   ExternalCliRunResult,
   ExternalCliToolInfo,
   OrganizePreview,
+  ToolCliEntry,
 } from "../../types";
 
-type HubTab = "projects" | "organizer" | "ops";
+type HubTab = "projects" | "tools" | "automations" | "organizer" | "ops";
 
 const QUICK_CLI_PROMPTS = [
   "总结这个项目当前分支的开发进度、未提交改动和下一步待办",
@@ -41,8 +50,16 @@ const QUICK_CLI_PROMPTS = [
 export const PicoClawHubModal: React.FC = () => {
   const openModal = useDeskStore((s) => s.openModal);
   const devProjects = useDeskStore((s) => s.devProjects);
+  const cliToolCards = useDeskStore((s) => s.cliToolCards);
+  const cliAutomations = useDeskStore((s) => s.cliAutomations);
   const addDevProject = useDeskStore((s) => s.addDevProject);
   const deleteDevProject = useDeskStore((s) => s.deleteDevProject);
+  const placeCliToolCardOnDesktop = useDeskStore((s) => s.placeCliToolCardOnDesktop);
+  const deleteCliToolCard = useDeskStore((s) => s.deleteCliToolCard);
+  const generateCliToolCardFromPrompt = useDeskStore((s) => s.generateCliToolCardFromPrompt);
+  const saveCliAutomation = useDeskStore((s) => s.saveCliAutomation);
+  const deleteCliAutomation = useDeskStore((s) => s.deleteCliAutomation);
+  const refreshToolCliWorkspace = useDeskStore((s) => s.refreshToolCliWorkspace);
   const addMemo = useDeskStore((s) => s.addMemo);
   const addTodo = useDeskStore((s) => s.addTodo);
   const setActivePet = useDeskStore((s) => s.setActivePet);
@@ -52,12 +69,42 @@ export const PicoClawHubModal: React.FC = () => {
   const [statuses, setStatuses] = useState<DevProjectStatus[]>([]);
   const [loadingProjects, setLoadingProjects] = useState(false);
   const [cliTools, setCliTools] = useState<ExternalCliToolInfo[]>([]);
+  const [toolClis, setToolClis] = useState<ToolCliEntry[]>([]);
   const [selectedTool, setSelectedTool] = useState<string>("agy");
   const [selectedProjPath, setSelectedProjPath] = useState<string>("");
   const [cliPrompt, setCliPrompt] = useState("");
   const [cliRunning, setCliRunning] = useState(false);
   const [cliOutput, setCliOutput] = useState<ExternalCliRunResult | null>(null);
   const [registeringMcp, setRegisteringMcp] = useState(false);
+
+  // Tool CLI Registry & Card Generator state
+  const [cardPrompt, setCardPrompt] = useState("");
+  const [genCardBusy, setGenCardBusy] = useState(false);
+  const [showAddTool, setShowAddTool] = useState(false);
+  const [newToolName, setNewToolName] = useState("");
+  const [newToolCmd, setNewToolCmd] = useState("");
+  const [newToolDesc, setNewToolDesc] = useState("");
+  const [newToolCat, setNewToolCat] = useState("custom");
+  const [newToolSafety, setNewToolSafety] = useState<"readonly" | "mutating">("readonly");
+
+  // PicoClaw Automation state
+  const [autoRunningId, setAutoRunningId] = useState<string | null>(null);
+  const [autoResult, setAutoResult] = useState<CliAutomationRunResult | null>(null);
+  const [autoCwd, setAutoCwd] = useState("");
+  const [showAddAuto, setShowAddAuto] = useState(false);
+  const [newAutoName, setNewAutoName] = useState("");
+  const [newAutoDesc, setNewAutoDesc] = useState("");
+  const [newAutoSteps, setNewAutoSteps] = useState<CliAutomationStep[]>([
+    {
+      id: "st-1",
+      label: "巡检磁盘空间",
+      toolId: "picoclaw:disk_usage",
+      args: [],
+      cwd: "",
+      safety: "readonly",
+      continueOnError: true,
+    },
+  ]);
 
   // Organizer state
   const [orgDir, setOrgDir] = useState("downloads");
@@ -73,13 +120,16 @@ export const PicoClawHubModal: React.FC = () => {
     if (!isTauri()) return;
     setLoadingProjects(true);
     try {
-      const [st, tools, lg] = await Promise.all([
+      const [st, tools, lg, tClis] = await Promise.all([
         api.inspectDevProjects().catch(() => []),
         api.detectExternalCliTools().catch(() => []),
         api.listAgentLogs(25).catch(() => []),
+        api.listToolClis().catch(() => []),
       ]);
+      await refreshToolCliWorkspace();
       setStatuses(st);
       setCliTools(tools);
+      setToolClis(tClis);
       setLogs(lg);
       if (!selectedProjPath && st.length > 0) {
         setSelectedProjPath(st[0].path);
@@ -91,6 +141,92 @@ export const PicoClawHubModal: React.FC = () => {
     } finally {
       setLoadingProjects(false);
     }
+  };
+
+  const handleGenerateCliCard = async (overridePrompt?: string) => {
+    const q = (overridePrompt ?? cardPrompt).trim();
+    if (!q) return;
+    setGenCardBusy(true);
+    try {
+      const card = await generateCliToolCardFromPrompt(q, true);
+      if (card) {
+        setCardPrompt("");
+        showToast(`已生成并放置桌面 CLI 工具卡「${card.title}」`);
+      }
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      setGenCardBusy(false);
+    }
+  };
+
+  const handleRegisterCustomTool = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newToolCmd.trim()) return;
+    try {
+      const id = (newToolName.trim() || newToolCmd.trim())
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-")
+        .replace(/^-|-$/g, "") || `tool-${Date.now().toString(36)}`;
+      await api.upsertCustomToolCli({
+        id,
+        name: newToolName.trim() || newToolCmd.trim(),
+        command: newToolCmd.trim(),
+        resolvedPath: "",
+        category: newToolCat,
+        description: newToolDesc.trim() || `自定义工具 CLI (${newToolCmd.trim()})`,
+        installed: false,
+        isCustom: true,
+        defaultCwd: "",
+        safetyLevel: newToolSafety,
+        enabled: true,
+        createdAt: Math.floor(Date.now() / 1000),
+      });
+      setNewToolName("");
+      setNewToolCmd("");
+      setNewToolDesc("");
+      setShowAddTool(false);
+      await refreshAll();
+      showToast("已注册自定义工具 CLI，可直接用于生成卡片或小龙虾自动化");
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
+  const handleRunAutomation = async (recipeId: string) => {
+    setAutoRunningId(recipeId);
+    setAutoResult(null);
+    try {
+      const res = await api.runCliAutomation(recipeId, autoCwd.trim() || selectedProjPath || null);
+      setAutoResult(res);
+      api.listAgentLogs(25).then(setLogs).catch(() => {});
+      await refreshToolCliWorkspace();
+      showToast(`小龙虾自动化「${res.recipeName}」${res.allOk ? "执行成功" : "部分步骤异常"}`);
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      setAutoRunningId(null);
+    }
+  };
+
+  const handleCreateAutomation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAutoName.trim() || newAutoSteps.length === 0) return;
+    const recipe: CliAutomationRecipe = {
+      id: `auto-${Date.now().toString(36)}`,
+      name: newAutoName.trim(),
+      description: newAutoDesc.trim() || "用户自定义轻量化小龙虾多步 CLI 自动化流程",
+      icon: "🦞",
+      defaultCwd: autoCwd.trim(),
+      steps: newAutoSteps,
+      lastRunAt: null,
+      lastStatus: "",
+      createdAt: Math.floor(Date.now() / 1000),
+    };
+    await saveCliAutomation(recipe);
+    setNewAutoName("");
+    setNewAutoDesc("");
+    setShowAddAuto(false);
   };
 
   useEffect(() => {
@@ -247,12 +383,14 @@ export const PicoClawHubModal: React.FC = () => {
 
         {/* Navigation Tabs */}
         <div className="px-5 pt-2.5 pb-2 border-b border-[var(--dg-divider)] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1 bg-[var(--dg-subtle)] p-1 rounded-xl">
+          <div className="flex items-center gap-1 bg-[var(--dg-subtle)] p-1 rounded-xl flex-wrap">
             {(
               [
-                ["projects", "开发项目进度 & 合规 CLI", <GitBranch className="w-3.5 h-3.5" />],
-                ["organizer", "日常文件自动整理（可撤销）", <FolderKanban className="w-3.5 h-3.5" />],
-                ["ops", "安全运维巡检 & 审计日志", <Wrench className="w-3.5 h-3.5" />],
+                ["projects", "项目 & AI 智能体", <GitBranch className="w-3.5 h-3.5" />],
+                ["tools", "工具 CLI & 卡片", <Terminal className="w-3.5 h-3.5" />],
+                ["automations", "小龙虾自动化流", <Zap className="w-3.5 h-3.5" />],
+                ["organizer", "文件自动整理", <FolderKanban className="w-3.5 h-3.5" />],
+                ["ops", "运维与审计", <Wrench className="w-3.5 h-3.5" />],
               ] as const
             ).map(([id, label, icon]) => (
               <button
@@ -658,6 +796,556 @@ export const PicoClawHubModal: React.FC = () => {
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "tools" && (
+            <div className="flex flex-col gap-4">
+              {/* Conversational AI CLI Tool Card Generator */}
+              <div className="rounded-2xl bg-gradient-to-br from-[#007AFF]/10 via-[var(--dg-subtle)] to-[#AF52DE]/10 border border-[var(--dg-accent)]/30 p-3.5 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-bold">
+                    <Wand2 className="w-4 h-4 text-[var(--dg-accent)]" />
+                    <span>对话生成桌面「CLI 工具快捷卡片」（零额外进程 · 支持离线与大模型）</span>
+                  </div>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--dg-input-bg)] text-[var(--dg-fg-sec)]">
+                    已探测 {toolClis.filter((t) => t.installed).length}/{toolClis.length} 个本机工具
+                  </span>
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleGenerateCliCard();
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    data-testid="cli-card-prompt-input"
+                    value={cardPrompt}
+                    onChange={(e) => setCardPrompt(e.target.value)}
+                    placeholder="描述你想要的快捷工具卡片，如：Docker 容器日志与重启卡 / FFmpeg 视频压缩转 GIF / cURL 接口速测…"
+                    className="flex-1 bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-xl px-3 py-2 text-[12px] text-[var(--dg-fg)] outline-none focus:border-[var(--dg-accent)]"
+                  />
+                  <button
+                    data-testid="cli-card-generate-btn"
+                    type="submit"
+                    disabled={genCardBusy || !cardPrompt.trim()}
+                    className="px-4 py-2 rounded-xl bg-[var(--dg-accent)] hover:opacity-90 text-white text-[11.5px] font-semibold flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
+                  >
+                    {genCardBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    生成并放到桌面
+                  </button>
+                </form>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    "Docker 容器运维与日志排查卡",
+                    "FFmpeg 视频压缩与提取音频卡",
+                    "ADB 安卓设备与安装 APK 卡",
+                    "cURL 接口状态与延迟速测卡",
+                    "全文代码关键词检索卡",
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      disabled={genCardBusy}
+                      onClick={() => handleGenerateCliCard(preset)}
+                      className="px-2.5 py-1 rounded-lg bg-[var(--dg-input-bg)] hover:bg-[var(--dg-accent)] hover:text-white border border-[var(--dg-divider)] text-[10.5px] transition-colors cursor-pointer"
+                    >
+                      + {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Saved & Built-in CLI Tool Cards Gallery */}
+              <div className="flex flex-col gap-2">
+                <div className="text-[12px] font-bold flex items-center justify-between">
+                  <span>我的桌面 CLI 工具卡片库 ({cliToolCards.length})</span>
+                  <span className="text-[10.5px] font-normal text-[var(--dg-fg-muted)]">
+                    原生 React 毛玻璃直出 · 0 额外 WebView2 进程
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {cliToolCards.map((card: CliToolCard) => (
+                    <div
+                      key={card.id}
+                      data-testid="cli-card-gallery-item"
+                      className="rounded-2xl bg-[var(--dg-subtle)] border border-[var(--dg-divider)] p-3 flex flex-col gap-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-bold flex items-center gap-1.5 truncate">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: card.accentColor || "#007AFF" }}
+                            />
+                            <span className="truncate">{card.title}</span>
+                            <span className="text-[9.5px] font-mono px-1.5 py-0.2 rounded bg-[var(--dg-input-bg)] text-[var(--dg-fg-sec)] shrink-0">
+                              {card.toolId}
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-[var(--dg-fg-muted)] mt-0.5 line-clamp-1">
+                            {card.description}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => {
+                              placeCliToolCardOnDesktop(card);
+                              openModal(null);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[var(--dg-accent)] hover:opacity-90 text-white text-[10.5px] font-semibold cursor-pointer"
+                          >
+                            放到桌面
+                          </button>
+                          {!card.id.startsWith("cli-card-git-ops") &&
+                            !card.id.startsWith("cli-card-net-port") && (
+                              <button
+                                title="删除卡片"
+                                onClick={() => deleteCliToolCard(card.id)}
+                                className="p-1 rounded-lg hover:bg-rose-500/15 text-[var(--dg-fg-muted)] hover:text-rose-500 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {card.actions.map((a) => (
+                          <span
+                            key={a.id}
+                            className="text-[10px] px-2 py-0.5 rounded-md bg-[var(--dg-input-bg)] text-[var(--dg-fg-sec)] border border-[var(--dg-divider)]"
+                          >
+                            {a.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Extensible Tool CLI Registry (Auto-discovered + Custom) */}
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] font-bold">
+                    本机工具 CLI 接入注册表 ({toolClis.filter((t) => t.installed).length} 已安装 / 共{" "}
+                    {toolClis.length})
+                  </span>
+                  <button
+                    data-testid="add-custom-tool-cli-btn"
+                    onClick={() => setShowAddTool((v) => !v)}
+                    className="px-2.5 py-1 rounded-lg bg-[var(--dg-accent-soft)] hover:bg-[var(--dg-accent)] text-[var(--dg-accent-fg)] hover:text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {showAddTool ? "收起表单" : "接入自定义工具 CLI"}
+                  </button>
+                </div>
+
+                {showAddTool && (
+                  <form
+                    onSubmit={handleRegisterCustomTool}
+                    className="rounded-2xl bg-[var(--dg-subtle)] border border-[var(--dg-accent)]/35 p-3 grid grid-cols-2 gap-2.5 text-[11.5px]"
+                  >
+                    <input
+                      value={newToolName}
+                      onChange={(e) => setNewToolName(e.target.value)}
+                      placeholder="工具名称（如：MySQL CLI / yt-dlp / 内部部署工具）"
+                      className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2.5 py-1.5 text-[11.5px] outline-none focus:border-[var(--dg-accent)]"
+                    />
+                    <div className="flex gap-1">
+                      <input
+                        value={newToolCmd}
+                        onChange={(e) => setNewToolCmd(e.target.value)}
+                        placeholder="命令名或 .exe/.cmd/.ps1 绝对路径"
+                        className="flex-1 bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2.5 py-1.5 text-[11.5px] font-mono outline-none focus:border-[var(--dg-accent)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const p = await api.pickFile({
+                            title: "选择自定义 CLI 可执行文件或脚本",
+                            filters: [{ name: "CLI 可执行程序", extensions: ["exe", "cmd", "bat", "ps1"] }],
+                          });
+                          if (p) setNewToolCmd(p);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--dg-input-bg)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-[11px] cursor-pointer shrink-0"
+                      >
+                        浏览
+                      </button>
+                    </div>
+                    <input
+                      value={newToolDesc}
+                      onChange={(e) => setNewToolDesc(e.target.value)}
+                      placeholder="用途说明（供 AI 桌宠自动理解和生成卡片）"
+                      className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2.5 py-1.5 text-[11.5px] outline-none focus:border-[var(--dg-accent)]"
+                    />
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={newToolCat}
+                        onChange={(e) => setNewToolCat(e.target.value)}
+                        className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2 py-1.5 text-[11px] outline-none"
+                      >
+                        <option value="custom">自定义工具</option>
+                        <option value="dev">开发构建</option>
+                        <option value="ops">容器运维</option>
+                        <option value="media">音视频</option>
+                        <option value="files">文件处理</option>
+                        <option value="system">系统工具</option>
+                      </select>
+                      <select
+                        value={newToolSafety}
+                        onChange={(e) =>
+                          setNewToolSafety(e.target.value as "readonly" | "mutating")
+                        }
+                        className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2 py-1.5 text-[11px] outline-none"
+                      >
+                        <option value="readonly">只读查询</option>
+                        <option value="mutating">修改操作（需确认）</option>
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={!newToolCmd.trim()}
+                        className="ml-auto px-3 py-1.5 rounded-lg bg-[var(--dg-accent)] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-45"
+                      >
+                        保存接入
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="grid grid-cols-3 gap-2">
+                  {toolClis.map((t) => (
+                    <div
+                      key={t.id}
+                      className={`p-2.5 rounded-xl border flex flex-col gap-1 ${
+                        t.installed
+                          ? "bg-[var(--dg-subtle)] border-[var(--dg-divider)]"
+                          : "bg-[var(--dg-subtle)]/50 border-[var(--dg-divider)]/60 opacity-65"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11.5px] font-bold truncate flex items-center gap-1">
+                          <Box className="w-3 h-3 text-[var(--dg-accent)] shrink-0" />
+                          {t.name}
+                        </span>
+                        <span
+                          className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-semibold shrink-0 ${
+                            t.installed
+                              ? "bg-emerald-500/15 text-emerald-600"
+                              : "bg-[var(--dg-input-bg)] text-[var(--dg-fg-muted)]"
+                          }`}
+                        >
+                          {t.installed ? "已就绪" : "未安装"}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[var(--dg-fg-muted)] truncate">
+                        {t.description}
+                      </div>
+                      <div className="flex items-center justify-between gap-1 pt-0.5">
+                        <span className="text-[9.5px] font-mono text-[var(--dg-fg-sec)] truncate">
+                          {t.command}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {t.installed && (
+                            <button
+                              onClick={() => handleGenerateCliCard(`为 ${t.name} (${t.command}) 生成快捷工具卡片`)}
+                              className="text-[10px] px-2 py-0.5 rounded bg-[var(--dg-accent-soft)] hover:bg-[var(--dg-accent)] text-[var(--dg-accent-fg)] hover:text-white font-semibold cursor-pointer transition-colors"
+                            >
+                              建卡
+                            </button>
+                          )}
+                          {t.isCustom && (
+                            <button
+                              title="移除自定义工具"
+                              onClick={async () => {
+                                await api.deleteCustomToolCli(t.id);
+                                await refreshAll();
+                              }}
+                              className="p-0.5 rounded hover:bg-rose-500/15 text-[var(--dg-fg-muted)] hover:text-rose-500 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "automations" && (
+            <div className="flex flex-col gap-4">
+              <div className="rounded-2xl bg-[var(--dg-subtle)] border border-[var(--dg-divider)] p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-bold flex items-center gap-1.5">
+                    <Cpu className="w-4 h-4 text-[#FF9500]" />
+                    <span>轻量化小龙虾多步 CLI 自动化流水线</span>
+                  </div>
+                  <div className="text-[10.5px] text-[var(--dg-fg-muted)] mt-0.5">
+                    串联多个已接入工具 CLI 与小龙虾内置巡检，按步骤自动执行并输出完整日志；也可直接通过桌宠对话或 MCP 触发
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={async () => {
+                      const dir = await api.pickFile({
+                        title: "选择自动化执行默认工作目录",
+                        directory: true,
+                      });
+                      if (dir) setAutoCwd(dir);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--dg-input-bg)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-[10.5px] cursor-pointer max-w-[160px] truncate"
+                  >
+                    {autoCwd ? `目录: ${autoCwd.split(/[\\/]/).pop()}` : "指定工作目录"}
+                  </button>
+                  <button
+                    data-testid="new-automation-btn"
+                    onClick={() => setShowAddAuto((v) => !v)}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--dg-accent)] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {showAddAuto ? "取消新建" : "新建自动化流程"}
+                  </button>
+                </div>
+              </div>
+
+              {showAddAuto && (
+                <form
+                  onSubmit={handleCreateAutomation}
+                  className="rounded-2xl bg-[var(--dg-subtle)] border border-[var(--dg-accent)]/35 p-3.5 flex flex-col gap-2.5 text-[11.5px]"
+                >
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      value={newAutoName}
+                      onChange={(e) => setNewAutoName(e.target.value)}
+                      placeholder="流程名称（如：下班前项目构建与提交状态巡检）"
+                      className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2.5 py-1.5 outline-none focus:border-[var(--dg-accent)]"
+                    />
+                    <input
+                      value={newAutoDesc}
+                      onChange={(e) => setNewAutoDesc(e.target.value)}
+                      placeholder="流程说明（可选）"
+                      className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2.5 py-1.5 outline-none focus:border-[var(--dg-accent)]"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    {newAutoSteps.map((st, idx) => (
+                      <div key={st.id} className="grid grid-cols-[140px_140px_1fr_auto] gap-1.5 items-center">
+                        <input
+                          value={st.label}
+                          onChange={(e) =>
+                            setNewAutoSteps((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x))
+                            )
+                          }
+                          placeholder={`步骤 ${idx + 1} 名称`}
+                          className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2 py-1 text-[11px] outline-none"
+                        />
+                        <select
+                          value={st.toolId}
+                          onChange={(e) =>
+                            setNewAutoSteps((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, toolId: e.target.value } : x))
+                            )
+                          }
+                          className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2 py-1 text-[11px] outline-none"
+                        >
+                          <option value="picoclaw:disk_usage">小龙虾: 磁盘巡检</option>
+                          <option value="picoclaw:port_scan">小龙虾: 端口扫描</option>
+                          <option value="picoclaw:clean_temp">小龙虾: 清理缓存</option>
+                          {toolClis
+                            .filter((t) => t.installed)
+                            .map((t) => (
+                              <option key={t.id} value={t.id}>
+                                CLI: {t.id} ({t.name})
+                              </option>
+                            ))}
+                        </select>
+                        <input
+                          value={st.args.join(" ")}
+                          onChange={(e) =>
+                            setNewAutoSteps((prev) =>
+                              prev.map((x, i) =>
+                                i === idx
+                                  ? {
+                                      ...x,
+                                      args: e.target.value
+                                        .trim()
+                                        .split(/\s+/)
+                                        .filter(Boolean),
+                                    }
+                                  : x
+                              )
+                            )
+                          }
+                          placeholder="参数（空格分隔，如 status -sb；小龙虾内置巡检可留空）"
+                          className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2 py-1 text-[11px] font-mono outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewAutoSteps((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="p-1 rounded hover:bg-rose-500/15 text-[var(--dg-fg-muted)] hover:text-rose-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewAutoSteps((prev) => [
+                          ...prev,
+                          {
+                            id: `st-${Date.now()}`,
+                            label: `步骤 ${prev.length + 1}`,
+                            toolId: "git",
+                            args: ["status", "-sb"],
+                            cwd: "",
+                            safety: "readonly",
+                            continueOnError: true,
+                          },
+                        ])
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-[var(--dg-input-bg)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-[11px] font-semibold cursor-pointer"
+                    >
+                      + 添加一步
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!newAutoName.trim() || newAutoSteps.length === 0}
+                      className="px-4 py-1.5 rounded-lg bg-[var(--dg-accent)] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-45"
+                    >
+                      保存自动化流程
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                {cliAutomations.map((rec) => {
+                  const busy = autoRunningId === rec.id;
+                  return (
+                    <div
+                      key={rec.id}
+                      data-testid="automation-recipe-card"
+                      className="rounded-2xl bg-[var(--dg-subtle)] border border-[var(--dg-divider)] p-3.5 flex flex-col gap-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-bold truncate">
+                            {rec.icon || "🦞"} {rec.name}
+                          </div>
+                          <div className="text-[10.5px] text-[var(--dg-fg-muted)] mt-0.5">
+                            {rec.description}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            disabled={autoRunningId !== null}
+                            onClick={() => handleRunAutomation(rec.id)}
+                            className="px-3 py-1 rounded-lg bg-[#FF9500] hover:opacity-90 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            {busy ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Play className="w-3 h-3" />
+                            )}
+                            执行
+                          </button>
+                          {!rec.id.startsWith("auto-daily-") &&
+                            !rec.id.startsWith("auto-git-") &&
+                            !rec.id.startsWith("auto-clean-") && (
+                              <button
+                                onClick={() => deleteCliAutomation(rec.id)}
+                                className="p-1 rounded hover:bg-rose-500/15 text-[var(--dg-fg-muted)] hover:text-rose-500 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                        </div>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        {rec.steps.map((s, idx) => (
+                          <div
+                            key={s.id}
+                            className="text-[10.5px] px-2 py-1 rounded-lg bg-[var(--dg-input-bg)] flex items-center justify-between gap-2"
+                          >
+                            <span className="truncate">
+                              <b className="text-[var(--dg-accent)] mr-1">{idx + 1}.</b>
+                              {s.label}
+                            </span>
+                            <span className="font-mono text-[9.5px] text-[var(--dg-fg-muted)] shrink-0">
+                              {s.toolId} {s.args.join(" ")}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {autoResult && (
+                <div className="rounded-2xl bg-[var(--dg-input-bg)] border border-[var(--dg-divider)] p-3.5 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[12px] font-bold flex items-center gap-2">
+                      <CheckCircle2
+                        className={`w-4 h-4 ${
+                          autoResult.allOk ? "text-emerald-500" : "text-amber-500"
+                        }`}
+                      />
+                      <span>
+                        {autoResult.recipeName} · 耗时 {autoResult.totalElapsedMs}ms
+                      </span>
+                    </div>
+                    <button
+                      onClick={() =>
+                        addMemo(
+                          `[小龙虾自动化 · ${autoResult.recipeName}]\n` +
+                            autoResult.steps
+                              .map((s) => `${s.label}: ${(s.stdout || s.stderr).slice(0, 140)}`)
+                              .join("\n") +
+                            " #自动化",
+                          "emerald"
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <StickyNote className="w-3 h-3 text-[#FF9500]" /> 存入随心记
+                    </button>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    {autoResult.steps.map((sr) => (
+                      <div
+                        key={sr.stepId}
+                        className="rounded-xl bg-[var(--dg-subtle)] border border-[var(--dg-divider)] p-2.5"
+                      >
+                        <div className="flex items-center justify-between text-[11px] font-semibold mb-1">
+                          <span>
+                            [{sr.ok ? "OK" : "ERR"}] {sr.label}
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--dg-fg-muted)]">
+                            {sr.commandPreview} · {sr.elapsedMs}ms
+                          </span>
+                        </div>
+                        <pre className="m-0 text-[10.5px] font-mono text-[var(--dg-fg-sec)] whitespace-pre-wrap break-words max-h-32 overflow-y-auto dg-scroll">
+                          {sr.stdout || sr.stderr || "（完成）"}
+                        </pre>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

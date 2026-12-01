@@ -16,6 +16,7 @@ mod monitor;
 mod picoclaw_agent;
 mod search;
 mod state;
+mod tool_cli;
 mod tray_bridge;
 mod updater;
 mod watcher;
@@ -207,7 +208,7 @@ pub fn run() {
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeTelemetry --renderer-process-limit=2",
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeTelemetry,Translate --renderer-process-limit=2",
         );
     }
 
@@ -359,6 +360,19 @@ pub fn run() {
             commands::run_external_cli_prompt,
             commands::launch_external_cli_terminal,
             commands::register_deskgoat_mcp_in_agy,
+            commands::list_tool_clis,
+            commands::upsert_custom_tool_cli,
+            commands::delete_custom_tool_cli,
+            commands::run_tool_cli_action,
+            commands::list_cli_tool_cards,
+            commands::upsert_cli_tool_card,
+            commands::delete_cli_tool_card,
+            commands::generate_cli_tool_card,
+            commands::list_cli_automations,
+            commands::upsert_cli_automation,
+            commands::delete_cli_automation,
+            commands::run_cli_automation,
+            commands::trim_app_memory,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

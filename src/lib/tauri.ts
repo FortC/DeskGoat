@@ -235,4 +235,44 @@ export const api = {
   launchExternalCliTerminal: (toolId: string, projectDir: string) =>
     invoke<string>("launch_external_cli_terminal", { toolId, projectDir }),
   registerDeskgoatMcpInAgy: () => invoke<string>("register_deskgoat_mcp_in_agy"),
+
+  // Extensible Utility Tool CLIs, Zero-Iframe CLI Tool Cards & PicoClaw Automations
+  listToolClis: () => invoke<import("../types").ToolCliEntry[]>("list_tool_clis"),
+  upsertCustomToolCli: (entry: import("../types").ToolCliEntry) =>
+    invoke<import("../types").ToolCliEntry>("upsert_custom_tool_cli", { entry }),
+  deleteCustomToolCli: (id: string) => invoke<void>("delete_custom_tool_cli", { id }),
+  runToolCliAction: (
+    toolId: string,
+    argsTemplate: string[],
+    paramValues?: Record<string, string>,
+    cwd?: string | null,
+    timeoutSecs?: number
+  ) =>
+    invoke<import("../types").CliToolRunResult>("run_tool_cli_action", {
+      toolId,
+      argsTemplate,
+      paramValues: paramValues ?? null,
+      cwd: cwd ?? null,
+      timeoutSecs: timeoutSecs ?? null,
+    }),
+  listCliToolCards: () => invoke<import("../types").CliToolCard[]>("list_cli_tool_cards"),
+  upsertCliToolCard: (card: import("../types").CliToolCard) =>
+    invoke<import("../types").CliToolCard>("upsert_cli_tool_card", { card }),
+  deleteCliToolCard: (id: string) => invoke<void>("delete_cli_tool_card", { id }),
+  generateCliToolCard: (prompt: string, saveImmediately = true) =>
+    invoke<import("../types").CliToolCard>("generate_cli_tool_card", {
+      prompt,
+      saveImmediately,
+    }),
+  listCliAutomations: () =>
+    invoke<import("../types").CliAutomationRecipe[]>("list_cli_automations"),
+  upsertCliAutomation: (recipe: import("../types").CliAutomationRecipe) =>
+    invoke<import("../types").CliAutomationRecipe>("upsert_cli_automation", { recipe }),
+  deleteCliAutomation: (id: string) => invoke<void>("delete_cli_automation", { id }),
+  runCliAutomation: (recipeId: string, cwdOverride?: string | null) =>
+    invoke<import("../types").CliAutomationRunResult>("run_cli_automation", {
+      recipeId,
+      cwdOverride: cwdOverride ?? null,
+    }),
+  trimAppMemory: () => invoke<boolean>("trim_app_memory"),
 };

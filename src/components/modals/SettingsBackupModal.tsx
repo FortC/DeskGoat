@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
+  Gauge,
   HardDrive,
   Info,
   Layers,
@@ -21,6 +22,7 @@ import {
   Trash2,
   Upload,
   X,
+  Zap,
 } from "lucide-react";
 import { useDeskStore } from "../../store/useDeskStore";
 import { AI_PROVIDER_TEMPLATES } from "../../lib/cardPresets";
@@ -49,10 +51,18 @@ const AppleSwitch: React.FC<{ checked: boolean; onChange: (v: boolean) => void }
   </button>
 );
 
-type SettingsTab = "optics" | "layouts" | "desktop" | "ai" | "backup" | "about";
+type SettingsTab =
+  | "optics"
+  | "performance"
+  | "layouts"
+  | "desktop"
+  | "ai"
+  | "backup"
+  | "about";
 
 export const SettingsBackupModal: React.FC = () => {
   const settings = useDeskStore((s) => s.settings);
+  const telemetry = useDeskStore((s) => s.telemetry);
   const widgets = useDeskStore((s) => s.widgets);
   const layoutPresets = useDeskStore((s) => s.layoutPresets);
   const updateSettings = useDeskStore((s) => s.updateSettings);
@@ -153,6 +163,13 @@ export const SettingsBackupModal: React.FC = () => {
       icon: <Palette className="w-3.5 h-3.5 text-white" />,
     },
     {
+      id: "performance",
+      label: "性能节能与交互",
+      sub: "低耗档位 · 内存释放 · 细节",
+      badgeBg: "bg-[#30D158]",
+      icon: <Gauge className="w-3.5 h-3.5 text-white" />,
+    },
+    {
       id: "layouts",
       label: "布局方案与组件",
       sub: "保存切换 · 显隐删除",
@@ -197,6 +214,8 @@ export const SettingsBackupModal: React.FC = () => {
       todo: "待办组件",
       calendar: "日历组件",
       ai_card: "AI 卡片",
+      memo: "随心记",
+      cli_tool_card: "CLI 工具卡",
     };
     return m[t] ?? t;
   };
@@ -549,6 +568,302 @@ export const SettingsBackupModal: React.FC = () => {
                   </div>
                 </div>
               </>
+            )}
+
+            {/* TAB 2: PERFORMANCE, POWER & GRANULAR INTERACTION */}
+            {tab === "performance" && (
+              <div className="flex flex-col gap-4">
+                {/* 3-Tier Performance Profile Selector */}
+                <div>
+                  <div className="text-[11.5px] font-semibold text-[var(--dg-fg-sec)] mb-2">
+                    性能与能耗运行档位（即时生效）
+                  </div>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        {
+                          id: "vivid",
+                          name: "极速炫彩",
+                          desc: "1.5s 实时遥测 + 全套弹簧动效与 Dock 放大",
+                          patch: {
+                            performanceMode: "vivid",
+                            lowSpecMode: false,
+                            telemetryIntervalMs: 1500,
+                            enableAnimations: true,
+                            dockMagnify: true,
+                          },
+                        },
+                        {
+                          id: "balanced",
+                          name: "智能均衡（推荐）",
+                          desc: "2.5s 采样 + 遮挡自动休眠与闲置内存回收",
+                          patch: {
+                            performanceMode: "balanced",
+                            lowSpecMode: false,
+                            telemetryIntervalMs: 2500,
+                            enableAnimations: true,
+                            dockMagnify: true,
+                          },
+                        },
+                        {
+                          id: "eco",
+                          name: "极致低耗省电",
+                          desc: "关闭实时模糊/烘培/弹簧缩放，5s 低频采样",
+                          patch: {
+                            performanceMode: "eco",
+                            lowSpecMode: true,
+                            telemetryIntervalMs: 5000,
+                            enableAnimations: false,
+                            dockMagnify: false,
+                          },
+                        },
+                      ] as const
+                    ).map((mode) => {
+                      const cur = settings.lowSpecMode
+                        ? "eco"
+                        : settings.performanceMode || "balanced";
+                      const active = cur === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          data-testid={`perf-mode-${mode.id}`}
+                          onClick={() => updateSettings(mode.patch)}
+                          className={`p-3 rounded-[14px] border text-left transition-colors cursor-pointer ${
+                            active
+                              ? "bg-[var(--dg-accent-soft)] border-[var(--dg-accent)] ring-1 ring-[var(--dg-accent)]"
+                              : "bg-[var(--dg-subtle)] border-[var(--dg-divider)] hover:bg-[var(--dg-hover)]"
+                          }`}
+                        >
+                          <div className="text-xs font-bold text-[var(--dg-fg)] flex items-center justify-between">
+                            <span>{mode.name}</span>
+                            {active && (
+                              <span className="text-[9.5px] px-1.5 py-0.2 rounded-full bg-[var(--dg-accent)] text-white">
+                                当前
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10.5px] text-[var(--dg-fg-muted)] mt-1 leading-snug">
+                            {mode.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Live Memory Diagnostics + One-Click Working Set Trim */}
+                <div className="rounded-[14px] bg-[var(--dg-subtle)] border border-[var(--dg-divider)] p-3.5 flex items-center justify-between gap-4">
+                  <div>
+                    <div className="font-semibold text-[var(--dg-fg)] flex items-center gap-2">
+                      <Zap className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>
+                        当前 Rust 核心占用约{" "}
+                        <b className="tabular text-[var(--dg-accent-fg)]">
+                          {telemetry.appMemoryMb > 0 ? `${telemetry.appMemoryMb.toFixed(1)} MB` : "—"}
+                        </b>
+                        （整机 CPU {Math.round(telemetry.cpuUsage)}% · RAM{" "}
+                        {Math.round(telemetry.memoryPercent)}%）
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[var(--dg-fg-muted)] mt-0.5">
+                      遮挡窗口或切回原生 Windows 时自动回收闲置冷内存页，也可随时手动一键释放
+                    </div>
+                  </div>
+                  <button
+                    data-testid="trim-memory-btn"
+                    onClick={async () => {
+                      if (!isTauri()) return;
+                      const ok = await api.trimAppMemory().catch(() => false);
+                      showToast(ok ? "已通知 Windows 回收 DeskGoat 闲置工作集内存" : "内存释放完成");
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-600 hover:text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+                  >
+                    立即释放闲置内存
+                  </button>
+                </div>
+
+                {/* Granular Performance & Interaction Controls */}
+                <div className="rounded-[14px] bg-[var(--dg-subtle)] border border-[var(--dg-divider)] divide-y divide-[var(--dg-divider)]">
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">硬件遥测刷新频率</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        延长采样间隔可进一步降低后台 CPU 唤醒次数
+                      </div>
+                    </div>
+                    <div className="flex gap-0.5 bg-[var(--dg-subtle)] p-0.5 rounded-lg border border-[var(--dg-divider)] shrink-0">
+                      {[1500, 2500, 5000, 10000].map((ms) => (
+                        <button
+                          key={ms}
+                          onClick={() => updateSettings({ telemetryIntervalMs: ms })}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold tabular cursor-pointer ${
+                            (settings.telemetryIntervalMs ?? 2500) === ms
+                              ? "bg-[var(--dg-active-pill-bg)] text-[var(--dg-active-pill-fg)] shadow-xs"
+                              : "text-[var(--dg-fg-sec)]"
+                          }`}
+                        >
+                          {ms / 1000}s
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">遮挡/待机自动回收闲置内存</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        全屏办公、游戏或退回原生 Windows 时自动调用 Win32 工作集裁剪
+                      </div>
+                    </div>
+                    <AppleSwitch
+                      checked={settings.autoMemoryTrim ?? true}
+                      onChange={(v) => updateSettings({ autoMemoryTrim: v })}
+                    />
+                  </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">全局弹性微动效开关</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        关闭后彻底禁用界面过渡与红点弹跳，获得零帧率消耗的极速响应
+                      </div>
+                    </div>
+                    <AppleSwitch
+                      checked={settings.enableAnimations ?? true}
+                      onChange={(v) => updateSettings({ enableAnimations: v })}
+                    />
+                  </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">Dock 悬停弹簧放大</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        关闭后 Dock 图标保持稳定尺寸，更适合精准快速点选
+                      </div>
+                    </div>
+                    <AppleSwitch
+                      checked={settings.dockMagnify ?? true}
+                      onChange={(v) => updateSettings({ dockMagnify: v })}
+                    />
+                  </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">Dock 右侧 CPU/RAM 胶囊</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        宽屏下在 Dock 最右侧显示实时硬件负载（关闭可为应用图标腾出更多空间）
+                      </div>
+                    </div>
+                    <AppleSwitch
+                      checked={settings.dockShowTelemetry ?? true}
+                      onChange={(v) => updateSettings({ dockShowTelemetry: v })}
+                    />
+                  </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">Dock 离开后自动收起延迟</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        鼠标滑离自动隐藏 Dock 后的缓冲时间（避免快速移动误收起）
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 w-44">
+                      <input
+                        type="range"
+                        min={150}
+                        max={1200}
+                        step={50}
+                        value={settings.dockHideDelayMs ?? 360}
+                        onChange={(e) =>
+                          updateSettings({ dockHideDelayMs: Number(e.target.value) })
+                        }
+                        className="flex-1 accent-[var(--dg-accent)]"
+                      />
+                      <span className="text-[11px] font-semibold tabular text-[var(--dg-accent-fg)] w-12 text-right">
+                        {settings.dockHideDelayMs ?? 360}ms
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">通讯软件新消息桌面浮窗横幅</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        可单独开关右上角消息弹窗，并自定义停留时长（关闭仍保留 Dock 红点）
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <select
+                        value={settings.imBannerDurationSec ?? 6}
+                        onChange={(e) =>
+                          updateSettings({ imBannerDurationSec: Number(e.target.value) })
+                        }
+                        className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2 py-1 text-[11px] outline-none"
+                      >
+                        <option value={3}>3 秒</option>
+                        <option value={6}>6 秒</option>
+                        <option value={9}>9 秒</option>
+                        <option value={12}>12 秒</option>
+                      </select>
+                      <AppleSwitch
+                        checked={settings.imBannerEnabled ?? true}
+                        onChange={(v) => updateSettings({ imBannerEnabled: v })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">未读消息图标弹跳动效</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        关闭后仅以静态红点角标提示新消息，完全安静无干扰
+                      </div>
+                    </div>
+                    <AppleSwitch
+                      checked={settings.imBadgeBounce ?? true}
+                      onChange={(v) => updateSettings({ imBadgeBounce: v })}
+                    />
+                  </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">双击桌面空白区域动作</div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        自定义双击空白壁纸时的顺手快捷操作
+                      </div>
+                    </div>
+                    <select
+                      value={settings.desktopDoubleClickAction || "none"}
+                      onChange={(e) =>
+                        updateSettings({ desktopDoubleClickAction: e.target.value })
+                      }
+                      className="bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-2.5 py-1.5 text-[11px] outline-none"
+                    >
+                      <option value="none">无动作</option>
+                      <option value="toggle_widgets">收起 / 恢复全部桌面组件</option>
+                      <option value="spotlight">呼出 Spotlight 全局搜索</option>
+                      <option value="memo">快速记一条随心记</option>
+                      <option value="pet_chat">唤醒 AI 桌宠对话</option>
+                      <option value="native_mode">退回原生 Windows 模式</option>
+                    </select>
+                  </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">
+                        CLI 工具修改类命令执行前二次确认（安全护栏）
+                      </div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
+                        在桌面 CLI 工具卡片点击重启容器、视频转码、Git 拉取等修改类操作前弹出内联确认
+                      </div>
+                    </div>
+                    <AppleSwitch
+                      checked={settings.cliConfirmMutating ?? true}
+                      onChange={(v) => updateSettings({ cliConfirmMutating: v })}
+                    />
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* TAB 2: LAYOUT PROFILES & WIDGET MANAGER */}

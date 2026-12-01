@@ -14,8 +14,9 @@ use crate::win32_desktop::{
     check_tray_peek_auto_rehide, detect_occlusion_and_power, enforce_taskbar_block_if_active,
     ensure_desktop_pinned, get_battery_percent, hide_dock_native, is_cursor_triggering_dock,
     is_dock_occluded_by_app, is_native_standby, list_running_windows, show_dock_no_activate,
+    trim_process_working_set,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, System};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -52,11 +53,19 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                 enforce_taskbar_block_if_active();
                 check_tray_peek_auto_rehide();
 
-                let (dock_visible, dock_auto_hide, dock_pos) = {
+                let (dock_visible, dock_auto_hide, dock_pos, hide_delay_ms, is_eco) = {
                     let state = dock_app.state::<AppState>();
                     let s = state.settings.read();
-                    (s.dock_visible, s.dock_auto_hide, s.dock_position.clone())
+                    (
+                        s.dock_visible,
+                        s.dock_auto_hide,
+                        s.dock_position.clone(),
+                        s.dock_hide_delay_ms.clamp(150, 1200),
+                        s.low_spec_mode || s.performance_mode == "eco",
+                    )
                 };
+                let prev_dock_shown = dock_shown;
+                let leave_threshold = ((hide_delay_ms as f32) / 120.0).round().clamp(1.0, 12.0) as u8;
 
                 if !dock_visible {
                     if dock_shown {
@@ -92,9 +101,9 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                             leave_ticks = 0;
                         } else if dock_shown {
                             if hover_revealed {
-                                // ~360ms grace period after leaving Dock so moving between icons never flickers
+                                // Configurable grace period after leaving Dock so moving between icons never flickers
                                 leave_ticks = leave_ticks.saturating_add(1);
-                                if leave_ticks >= 3 {
+                                if leave_ticks >= leave_threshold {
                                     hide_dock_native();
                                     dock_shown = false;
                                     hover_revealed = false;
@@ -109,22 +118,25 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                     }
                 }
 
-                // Refresh live running Windows apps & IM unread notifications (respects low_spec_mode!)
-                let low_spec = {
-                    let state = dock_app.state::<AppState>();
-                    let v = state.settings.read().low_spec_mode;
-                    v
-                };
-                let poll_im = if low_spec {
-                    win_poll_tick % 10 == 1
-                } else {
-                    (dock_shown && win_poll_tick % 4 == 1) || (win_poll_tick % 6 == 1)
-                };
+                // Adaptive window & IM poll cadence: instant refresh on Dock reveal, deep throttle when hidden/eco!
+                let just_revealed = dock_shown && !prev_dock_shown;
+                let poll_im = just_revealed
+                    || if is_eco {
+                        if dock_shown {
+                            win_poll_tick % 10 == 1
+                        } else {
+                            win_poll_tick % 40 == 1
+                        }
+                    } else if dock_shown {
+                        win_poll_tick % 5 == 1
+                    } else {
+                        win_poll_tick % 20 == 1
+                    };
                 if poll_im {
                     let mut current = list_running_windows();
                     let (alerts, new_banners) =
                         crate::im_notify::enrich_windows_and_collect_alerts(&mut current);
-                    if current != last_running {
+                    if dock_shown && (current != last_running || just_revealed) {
                         last_running = current.clone();
                         if let Some(dock_win) = dock_app.get_webview_window("dock") {
                             let _ = dock_win.emit("dock-running-apps", &current);
@@ -140,7 +152,7 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                     }
                 }
 
-                std::thread::sleep(Duration::from_millis(120));
+                std::thread::sleep(Duration::from_millis(if is_eco && !dock_shown { 180 } else { 120 }));
             }
         })
         .ok();
@@ -155,6 +167,7 @@ pub fn start_telemetry_monitor(app: AppHandle) {
             let my_pid = Pid::from_u32(std::process::id());
             let mut tick: u64 = 0;
             let mut last_paused = false;
+            let mut last_trim = Instant::now() - Duration::from_secs(120);
 
             sys.refresh_cpu_usage();
             std::thread::sleep(Duration::from_millis(400));
@@ -165,6 +178,15 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                 if is_native_standby() {
                     if !last_paused {
                         last_paused = true;
+                        let auto_trim = {
+                            let st = app.state::<AppState>();
+                            let v = st.settings.read().auto_memory_trim;
+                            v
+                        };
+                        if auto_trim && last_trim.elapsed() >= Duration::from_secs(90) {
+                            trim_process_working_set();
+                            last_trim = Instant::now();
+                        }
                         let _ = app.emit(
                             "media-pause-changed",
                             serde_json::json!({
@@ -173,16 +195,26 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                             }),
                         );
                     }
-                    std::thread::sleep(Duration::from_millis(2000));
+                    std::thread::sleep(Duration::from_millis(2500));
                     continue;
                 }
 
-                let (auto_pause_fs, auto_pause_bat) = {
+                let (auto_pause_fs, auto_pause_bat, base_interval_ms, auto_trim) = {
                     let state = app.state::<AppState>();
                     let settings = state.settings.read();
+                    let eco_override = settings.low_spec_mode || settings.performance_mode == "eco";
+                    let interval = if eco_override {
+                        settings.telemetry_interval_ms.max(4500)
+                    } else if settings.performance_mode == "vivid" {
+                        settings.telemetry_interval_ms.clamp(1500, 3000)
+                    } else {
+                        settings.telemetry_interval_ms.clamp(1500, 10000)
+                    };
                     (
                         settings.wallpaper.auto_pause_fullscreen,
                         settings.wallpaper.auto_pause_battery,
+                        interval as u64,
+                        settings.auto_memory_trim,
                     )
                 };
 
@@ -203,6 +235,10 @@ pub fn start_telemetry_monitor(app: AppHandle) {
 
                 if media_paused != last_paused {
                     last_paused = media_paused;
+                    if media_paused && auto_trim && last_trim.elapsed() >= Duration::from_secs(90) {
+                        trim_process_working_set();
+                        last_trim = Instant::now();
+                    }
                     let _ = app.emit(
                         "media-pause-changed",
                         serde_json::json!({
@@ -212,7 +248,7 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                     );
                 }
 
-                // Throttle telemetry refresh heavily when occluded behind apps to keep idle CPU ~0.02%!
+                // Throttle telemetry refresh heavily when occluded behind apps to keep idle CPU ~0.01%!
                 let should_emit_stats = !media_paused || tick % 8 == 0;
                 if should_emit_stats {
                     sys.refresh_cpu_usage();
@@ -240,9 +276,13 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                         rx_bytes = rx_bytes.saturating_add(data.received());
                         tx_bytes = tx_bytes.saturating_add(data.transmitted());
                     }
-                    let interval_secs = if media_paused { 12.8 } else { 1.6 };
-                    let net_rx_kbps = (rx_bytes as f32 / 1024.0) / interval_secs;
-                    let net_tx_kbps = (tx_bytes as f32 / 1024.0) / interval_secs;
+                    let interval_secs = if media_paused {
+                        (base_interval_ms as f32 / 1000.0) * 8.0
+                    } else {
+                        base_interval_ms as f32 / 1000.0
+                    };
+                    let net_rx_kbps = (rx_bytes as f32 / 1024.0) / interval_secs.max(0.5);
+                    let net_tx_kbps = (tx_bytes as f32 / 1024.0) / interval_secs.max(0.5);
 
                     let mut disk_total: u64 = 0;
                     let mut disk_avail: u64 = 0;
@@ -285,7 +325,7 @@ pub fn start_telemetry_monitor(app: AppHandle) {
                     let _ = app.emit("system-telemetry", &telemetry);
                 }
 
-                std::thread::sleep(Duration::from_millis(1600));
+                std::thread::sleep(Duration::from_millis(base_interval_ms));
             }
         })
         .ok();

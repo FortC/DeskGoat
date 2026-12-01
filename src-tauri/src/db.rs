@@ -2,9 +2,10 @@
 //! Stored cleanly in `%APPDATA%\DeskGoat\deskgoat.db`.
 
 use crate::models::{
-    AgentActionLog, AiCard, AiPet, AppSettings, BackupSnapshotInfo, CalendarEvent, ClipboardItem,
-    DevProject, DockItem, FenceItemLink, FullWorkspaceState, LayoutPreset, PetChatMessage,
-    QuickMemo, TodoItem, WidgetRecord,
+    AgentActionLog, AiCard, AiPet, AppSettings, BackupSnapshotInfo, CalendarEvent,
+    CliAutomationRecipe, CliToolCard, ClipboardItem, DevProject, DockItem, FenceItemLink,
+    FullWorkspaceState, LayoutPreset, PetChatMessage, QuickMemo, TodoItem, ToolCliEntry,
+    WidgetRecord,
 };
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -33,6 +34,9 @@ impl Database {
             .map_err(|e| format!("开启 WAL 失败: {e}"))?;
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(|e| format!("配置同步模式失败: {e}"))?;
+        conn.pragma_update(None, "busy_timeout", 5000).ok();
+        conn.pragma_update(None, "cache_size", -2000).ok();
+        conn.pragma_update(None, "temp_store", "MEMORY").ok();
         conn.pragma_update(None, "foreign_keys", "ON").ok();
 
         let db = Self { conn, data_dir };
@@ -194,6 +198,45 @@ impl Database {
                     detail TEXT NOT NULL DEFAULT '',
                     undo_json TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'done',
+                    created_at INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS custom_tool_clis (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    command TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'custom',
+                    description TEXT NOT NULL DEFAULT '',
+                    default_cwd TEXT NOT NULL DEFAULT '',
+                    safety_level TEXT NOT NULL DEFAULT 'readonly',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    created_at INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS cli_tool_cards (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    tool_id TEXT NOT NULL,
+                    icon TEXT NOT NULL DEFAULT 'terminal',
+                    accent_color TEXT NOT NULL DEFAULT '#007AFF',
+                    default_cwd TEXT NOT NULL DEFAULT '',
+                    params_json TEXT NOT NULL DEFAULT '[]',
+                    actions_json TEXT NOT NULL DEFAULT '[]',
+                    prompt TEXT NOT NULL DEFAULT '',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS cli_automations (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    icon TEXT NOT NULL DEFAULT '🦞',
+                    default_cwd TEXT NOT NULL DEFAULT '',
+                    steps_json TEXT NOT NULL DEFAULT '[]',
+                    last_run_at INTEGER,
+                    last_status TEXT NOT NULL DEFAULT '',
                     created_at INTEGER NOT NULL
                 );
                 "#,
@@ -692,6 +735,9 @@ impl Database {
             ai_pets: self.load_ai_pets(),
             memos: self.load_memos(),
             dev_projects: self.load_dev_projects(),
+            custom_tool_clis: self.load_custom_tool_clis(),
+            cli_tool_cards: self.load_cli_tool_cards(),
+            cli_automations: self.load_cli_automations(),
         }
     }
 
@@ -807,6 +853,42 @@ impl Database {
                     "INSERT INTO dev_projects (id, name, path, cli_tool, notes, created_at)
                      VALUES (?1,?2,?3,?4,?5,?6)",
                     params![dp.id, dp.name, dp.path, dp.cli_tool, dp.notes, dp.created_at],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        if !data.custom_tool_clis.is_empty() {
+            tx.execute("DELETE FROM custom_tool_clis", []).ok();
+            for t in &data.custom_tool_clis {
+                tx.execute(
+                    "INSERT INTO custom_tool_clis (id, name, command, category, description, default_cwd, safety_level, enabled, created_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                    params![t.id, t.name, t.command, t.category, t.description, t.default_cwd, t.safety_level, t.enabled as i32, t.created_at],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        if !data.cli_tool_cards.is_empty() {
+            tx.execute("DELETE FROM cli_tool_cards", []).ok();
+            for c in &data.cli_tool_cards {
+                let pj = serde_json::to_string(&c.params).unwrap_or_else(|_| "[]".to_string());
+                let aj = serde_json::to_string(&c.actions).unwrap_or_else(|_| "[]".to_string());
+                tx.execute(
+                    "INSERT INTO cli_tool_cards (id, title, description, tool_id, icon, accent_color, default_cwd, params_json, actions_json, prompt, created_at, updated_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+                    params![c.id, c.title, c.description, c.tool_id, c.icon, c.accent_color, c.default_cwd, pj, aj, c.prompt, c.created_at, c.updated_at],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        if !data.cli_automations.is_empty() {
+            tx.execute("DELETE FROM cli_automations", []).ok();
+            for r in &data.cli_automations {
+                let sj = serde_json::to_string(&r.steps).unwrap_or_else(|_| "[]".to_string());
+                tx.execute(
+                    "INSERT INTO cli_automations (id, name, description, icon, default_cwd, steps_json, last_run_at, last_status, created_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                    params![r.id, r.name, r.description, r.icon, r.default_cwd, sj, r.last_run_at, r.last_status, r.created_at],
                 )
                 .map_err(|e| e.to_string())?;
             }
@@ -1261,6 +1343,211 @@ impl Database {
                 params![status, id],
             )
             .map_err(|e| format!("更新日志状态失败: {e}"))?;
+        Ok(())
+    }
+
+    // ---------- Custom Tool CLIs, CLI Tool Cards & PicoClaw Automations ----------
+
+    pub fn load_custom_tool_clis(&self) -> Vec<ToolCliEntry> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, name, command, category, description, default_cwd, safety_level, enabled, created_at
+             FROM custom_tool_clis ORDER BY created_at DESC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(ToolCliEntry {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    command: r.get(2)?,
+                    resolved_path: String::new(),
+                    category: r.get(3)?,
+                    description: r.get(4)?,
+                    installed: false,
+                    is_custom: true,
+                    default_cwd: r.get(5)?,
+                    safety_level: r.get(6)?,
+                    enabled: r.get::<_, i32>(7)? != 0,
+                    created_at: r.get(8)?,
+                })
+            })
+            .ok();
+        rows.map(|it| it.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn upsert_custom_tool_cli(&self, t: &ToolCliEntry) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO custom_tool_clis (id, name, command, category, description, default_cwd, safety_level, enabled, created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                 ON CONFLICT(id) DO UPDATE SET
+                   name=excluded.name, command=excluded.command, category=excluded.category,
+                   description=excluded.description, default_cwd=excluded.default_cwd,
+                   safety_level=excluded.safety_level, enabled=excluded.enabled",
+                params![
+                    t.id,
+                    t.name,
+                    t.command,
+                    t.category,
+                    t.description,
+                    t.default_cwd,
+                    t.safety_level,
+                    t.enabled as i32,
+                    t.created_at
+                ],
+            )
+            .map_err(|e| format!("保存自定义工具 CLI 失败: {e}"))?;
+        Ok(())
+    }
+
+    pub fn delete_custom_tool_cli(&self, id: &str) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM custom_tool_clis WHERE id = ?1", params![id])
+            .map_err(|e| format!("删除自定义工具 CLI 失败: {e}"))?;
+        Ok(())
+    }
+
+    pub fn load_cli_tool_cards(&self) -> Vec<CliToolCard> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, title, description, tool_id, icon, accent_color, default_cwd, params_json, actions_json, prompt, created_at, updated_at
+             FROM cli_tool_cards ORDER BY updated_at DESC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map([], |r| {
+                let pj: String = r.get(7)?;
+                let aj: String = r.get(8)?;
+                Ok(CliToolCard {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    description: r.get(2)?,
+                    tool_id: r.get(3)?,
+                    icon: r.get(4)?,
+                    accent_color: r.get(5)?,
+                    default_cwd: r.get(6)?,
+                    params: serde_json::from_str(&pj).unwrap_or_default(),
+                    actions: serde_json::from_str(&aj).unwrap_or_default(),
+                    prompt: r.get(9)?,
+                    created_at: r.get(10)?,
+                    updated_at: r.get(11)?,
+                })
+            })
+            .ok();
+        rows.map(|it| it.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn upsert_cli_tool_card(&self, c: &CliToolCard) -> Result<(), String> {
+        let pj = serde_json::to_string(&c.params).unwrap_or_else(|_| "[]".to_string());
+        let aj = serde_json::to_string(&c.actions).unwrap_or_else(|_| "[]".to_string());
+        self.conn
+            .execute(
+                "INSERT INTO cli_tool_cards (id, title, description, tool_id, icon, accent_color, default_cwd, params_json, actions_json, prompt, created_at, updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+                 ON CONFLICT(id) DO UPDATE SET
+                   title=excluded.title, description=excluded.description, tool_id=excluded.tool_id,
+                   icon=excluded.icon, accent_color=excluded.accent_color, default_cwd=excluded.default_cwd,
+                   params_json=excluded.params_json, actions_json=excluded.actions_json,
+                   prompt=excluded.prompt, updated_at=excluded.updated_at",
+                params![
+                    c.id,
+                    c.title,
+                    c.description,
+                    c.tool_id,
+                    c.icon,
+                    c.accent_color,
+                    c.default_cwd,
+                    pj,
+                    aj,
+                    c.prompt,
+                    c.created_at,
+                    c.updated_at
+                ],
+            )
+            .map_err(|e| format!("保存 CLI 工具卡片失败: {e}"))?;
+        Ok(())
+    }
+
+    pub fn delete_cli_tool_card(&self, id: &str) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM cli_tool_cards WHERE id = ?1", params![id])
+            .map_err(|e| format!("删除 CLI 工具卡片失败: {e}"))?;
+        Ok(())
+    }
+
+    pub fn load_cli_automations(&self) -> Vec<CliAutomationRecipe> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, name, description, icon, default_cwd, steps_json, last_run_at, last_status, created_at
+             FROM cli_automations ORDER BY created_at DESC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map([], |r| {
+                let sj: String = r.get(5)?;
+                Ok(CliAutomationRecipe {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    description: r.get(2)?,
+                    icon: r.get(3)?,
+                    default_cwd: r.get(4)?,
+                    steps: serde_json::from_str(&sj).unwrap_or_default(),
+                    last_run_at: r.get(6)?,
+                    last_status: r.get(7)?,
+                    created_at: r.get(8)?,
+                })
+            })
+            .ok();
+        rows.map(|it| it.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn upsert_cli_automation(&self, r: &CliAutomationRecipe) -> Result<(), String> {
+        let sj = serde_json::to_string(&r.steps).unwrap_or_else(|_| "[]".to_string());
+        self.conn
+            .execute(
+                "INSERT INTO cli_automations (id, name, description, icon, default_cwd, steps_json, last_run_at, last_status, created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                 ON CONFLICT(id) DO UPDATE SET
+                   name=excluded.name, description=excluded.description, icon=excluded.icon,
+                   default_cwd=excluded.default_cwd, steps_json=excluded.steps_json,
+                   last_run_at=excluded.last_run_at, last_status=excluded.last_status",
+                params![
+                    r.id,
+                    r.name,
+                    r.description,
+                    r.icon,
+                    r.default_cwd,
+                    sj,
+                    r.last_run_at,
+                    r.last_status,
+                    r.created_at
+                ],
+            )
+            .map_err(|e| format!("保存小龙虾自动化流程失败: {e}"))?;
+        Ok(())
+    }
+
+    pub fn delete_cli_automation(&self, id: &str) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM cli_automations WHERE id = ?1", params![id])
+            .map_err(|e| format!("删除自动化流程失败: {e}"))?;
+        Ok(())
+    }
+
+    pub fn update_cli_automation_run_status(
+        &self,
+        id: &str,
+        status: &str,
+    ) -> Result<(), String> {
+        let now = Utc::now().timestamp();
+        let _ = self.conn.execute(
+            "UPDATE cli_automations SET last_run_at = ?1, last_status = ?2 WHERE id = ?3",
+            params![now, status, id],
+        );
         Ok(())
     }
 
