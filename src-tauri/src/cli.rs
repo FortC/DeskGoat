@@ -147,6 +147,54 @@ fn offline_fallback(method: &str, params: &Value) -> Option<Value> {
         "windows.list" => serde_json::to_value(crate::win32_desktop::list_running_windows()).ok(),
         "tray.list" => serde_json::to_value(crate::tray_bridge::list_running_tray_apps()).ok(),
         "system.volume_get" => serde_json::to_value(crate::hardware_control::get_audio_state()).ok(),
+        "memos.list" => {
+            let db = Database::open_default().ok()?;
+            serde_json::to_value(db.load_memos()).ok()
+        }
+        "memos.add" => {
+            let db = Database::open_default().ok()?;
+            let content = params.get("content")?.as_str()?.trim().to_string();
+            if content.is_empty() {
+                return None;
+            }
+            let tags: Vec<String> = content
+                .split_whitespace()
+                .filter_map(|w| w.strip_prefix('#'))
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let now = Utc::now().timestamp();
+            let memo = crate::models::QuickMemo {
+                id: uuid::Uuid::new_v4().to_string(),
+                content,
+                tags,
+                pinned: false,
+                color: "amber".to_string(),
+                created_at: now,
+                updated_at: now,
+            };
+            db.upsert_memo(&memo).ok()?;
+            serde_json::to_value(memo).ok()
+        }
+        "projects.list" => {
+            let db = Database::open_default().ok()?;
+            serde_json::to_value(db.load_dev_projects()).ok()
+        }
+        "projects.status" => {
+            let db = Database::open_default().ok()?;
+            let statuses: Vec<_> = db
+                .load_dev_projects()
+                .iter()
+                .map(crate::picoclaw_agent::inspect_dev_project)
+                .collect();
+            serde_json::to_value(statuses).ok()
+        }
+        "ops.run" => {
+            let op = params.get("op").and_then(|v| v.as_str()).unwrap_or("disk_usage");
+            let proj = params.get("projectPath").and_then(|v| v.as_str());
+            let (summary, detail) = crate::picoclaw_agent::run_safe_ops_action(op, proj).ok()?;
+            Some(json!({ "op": op, "summary": summary, "detail": detail }))
+        }
         _ => None,
     }
 }
@@ -313,6 +361,23 @@ pub fn run_cli(args: &[String]) -> i32 {
         "toast" => {
             let msg = positional[1..].join(" ");
             call_live_bridge("system.toast", json!({ "message": msg }))
+        }
+        "memos" => call_or_offline("memos.list", json!({})),
+        "memo-add" => {
+            let content = positional[1..].join(" ");
+            call_or_offline("memos.add", json!({ "content": content }))
+        }
+        "projects" => call_or_offline("projects.list", json!({})),
+        "project-add" => {
+            let path = positional.get(1).cloned().unwrap_or_default();
+            let name = positional.get(2).cloned().unwrap_or_default();
+            call_live_bridge("projects.add", json!({ "path": path, "name": name }))
+        }
+        "project-status" => call_or_offline("projects.status", json!({})),
+        "ops" => {
+            let op = positional.get(1).cloned().unwrap_or_else(|| "disk_usage".to_string());
+            let proj = positional.get(2).cloned();
+            call_or_offline("ops.run", json!({ "op": op, "projectPath": proj }))
         }
         _ => {
             eprintln!("未知命令: {cmd}（运行 deskgoat-cli --help 查看全部命令）");

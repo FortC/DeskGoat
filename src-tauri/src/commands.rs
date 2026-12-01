@@ -1,10 +1,12 @@
 use crate::ai_client::{chat_with_pet, generate_ai_card, generate_ai_pet};
 use crate::icons::{build_entry_from_path, scan_directory_entries};
 use crate::models::{
-    AiCard, AiGenerateRequest, AiGeneratedDraft, AiPet, AiPetDraft, AiPetGenerateRequest,
-    AppSettings, BackupSnapshotInfo, CalendarEvent, DesktopEntry, DockItem, FenceItemLink,
-    FullWorkspaceState, LayoutPreset, PetChatMessage, PetChatRequest, SearchResultItem,
-    SystemTelemetry, TodoItem, WidgetRecord, WindowsAccountInfo,
+    AgentActionLog, AiCard, AiGenerateRequest, AiGeneratedDraft, AiPet, AiPetDraft,
+    AiPetGenerateRequest, AppSettings, BackupSnapshotInfo, CalendarEvent, DesktopEntry,
+    DevProject, DevProjectStatus, DockItem, ExternalCliRunResult, ExternalCliToolInfo,
+    FenceItemLink, FullWorkspaceState, LayoutPreset, OrganizePlanItem, OrganizePreview,
+    PetChatMessage, PetChatRequest, QuickMemo, SearchResultItem, SystemTelemetry, TodoItem,
+    WidgetRecord, WindowsAccountInfo,
 };
 use crate::state::AppState;
 use crate::win32_desktop;
@@ -830,11 +832,6 @@ pub fn trigger_demo_unread_alert(
     count: u32,
 ) {
     crate::im_notify::trigger_demo_unread(&app_name, &app_key, &exe_path, hwnd, count);
-    let alerts = crate::im_notify::current_unread_alerts();
-    let _ = app.emit("im-unread-updated", &alerts);
-    if let Some(first) = alerts.iter().find(|a| a.app_key == crate::im_notify::normalize_app_key(&app_key)) {
-        let _ = app.emit("im-new-message", first);
-    }
     let mut wins = win32_desktop::list_running_windows();
     let _ = crate::im_notify::enrich_windows_and_collect_alerts(&mut wins);
     if let Some(dock_win) = app.get_webview_window("dock") {
@@ -1094,4 +1091,247 @@ pub fn get_bridge_info() -> serde_json::Value {
         "cliPath": if cli_path.is_file() { cli_path.to_string_lossy().to_string() } else { exe.to_string_lossy().to_string() },
         "mcpConfig": crate::cli::build_mcp_client_config_json(),
     })
+}
+
+// ---------- Quick Memos (随心记) ----------
+
+#[tauri::command]
+pub fn list_memos(state: State<'_, AppState>) -> Vec<QuickMemo> {
+    let db = state.db.lock();
+    db.load_memos()
+}
+
+#[tauri::command]
+pub fn upsert_memo(app: AppHandle, state: State<'_, AppState>, memo: QuickMemo) -> Result<(), String> {
+    {
+        let db = state.db.lock();
+        db.upsert_memo(&memo)?;
+    }
+    let _ = app.emit("memos-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_memo(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    {
+        let db = state.db.lock();
+        db.delete_memo(&id)?;
+    }
+    let _ = app.emit("memos-updated", ());
+    Ok(())
+}
+
+// ---------- Dev Projects & PicoClaw Operations ----------
+
+#[tauri::command]
+pub fn list_dev_projects(state: State<'_, AppState>) -> Vec<DevProject> {
+    let db = state.db.lock();
+    db.load_dev_projects()
+}
+
+#[tauri::command]
+pub fn upsert_dev_project(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project: DevProject,
+) -> Result<(), String> {
+    {
+        let db = state.db.lock();
+        db.upsert_dev_project(&project)?;
+    }
+    let _ = app.emit("projects-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_dev_project(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    {
+        let db = state.db.lock();
+        db.delete_dev_project(&id)?;
+    }
+    let _ = app.emit("projects-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn inspect_dev_projects(state: State<'_, AppState>) -> Result<Vec<DevProjectStatus>, String> {
+    let projects = {
+        let db = state.db.lock();
+        db.load_dev_projects()
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        projects
+            .iter()
+            .map(crate::picoclaw_agent::inspect_dev_project)
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|e| format!("巡检项目进度失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn preview_organize_folder(
+    dir_path: String,
+    strategy: String,
+) -> Result<OrganizePreview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::picoclaw_agent::preview_organize_folder(&dir_path, &strategy)
+    })
+    .await
+    .map_err(|e| format!("预览文件整理失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn apply_organize_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    target_dir: String,
+    items: Vec<OrganizePlanItem>,
+) -> Result<AgentActionLog, String> {
+    let (moved, undo_json, detail) =
+        tauri::async_runtime::spawn_blocking(move || crate::picoclaw_agent::apply_organize_plan(&items))
+            .await
+            .map_err(|e| format!("执行文件整理失败: {e}"))??;
+    let id = uuid::Uuid::new_v4().to_string();
+    let summary = format!("小龙虾整理「{}」({moved} 个文件)", target_dir);
+    let can_undo = !undo_json.is_empty();
+    {
+        let db = state.db.lock();
+        let _ = db.insert_agent_log(&id, "organize", &summary, &detail, &undo_json);
+    }
+    let _ = app.emit("agent-logs-updated", ());
+    Ok(AgentActionLog {
+        id,
+        kind: "organize".to_string(),
+        summary,
+        detail,
+        can_undo,
+        status: "done".to_string(),
+        created_at: chrono::Utc::now().timestamp(),
+    })
+}
+
+#[tauri::command]
+pub async fn undo_agent_action(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    log_id: String,
+) -> Result<String, String> {
+    let undo_json = {
+        let db = state.db.lock();
+        db.get_agent_log_undo_json(&log_id)
+            .ok_or_else(|| "该记录不支持撤销或已被还原".to_string())?
+    };
+    let (_cnt, msg) =
+        tauri::async_runtime::spawn_blocking(move || crate::picoclaw_agent::undo_organize_moves(&undo_json))
+            .await
+            .map_err(|e| format!("撤销整理失败: {e}"))??;
+    {
+        let db = state.db.lock();
+        let _ = db.mark_agent_log_status(&log_id, "undone");
+    }
+    let _ = app.emit("agent-logs-updated", ());
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn run_project_ops(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    op: String,
+    project_path: Option<String>,
+) -> Result<AgentActionLog, String> {
+    let op_clone = op.clone();
+    let p_clone = project_path.clone();
+    let (title, detail) = tauri::async_runtime::spawn_blocking(move || {
+        crate::picoclaw_agent::run_safe_ops_action(&op_clone, p_clone.as_deref())
+    })
+    .await
+    .map_err(|e| format!("执行运维巡检失败: {e}"))??;
+    let id = uuid::Uuid::new_v4().to_string();
+    {
+        let db = state.db.lock();
+        let _ = db.insert_agent_log(&id, "ops", &title, &detail, "");
+    }
+    let _ = app.emit("agent-logs-updated", ());
+    Ok(AgentActionLog {
+        id,
+        kind: "ops".to_string(),
+        summary: title,
+        detail,
+        can_undo: false,
+        status: "done".to_string(),
+        created_at: chrono::Utc::now().timestamp(),
+    })
+}
+
+#[tauri::command]
+pub fn list_agent_logs(state: State<'_, AppState>, limit: Option<usize>) -> Vec<AgentActionLog> {
+    let db = state.db.lock();
+    db.load_agent_logs(limit.unwrap_or(20).min(60))
+}
+
+// ---------- Compliant External AI CLI & MCP Connectors ----------
+
+#[tauri::command]
+pub async fn detect_external_cli_tools(
+    state: State<'_, AppState>,
+) -> Result<Vec<ExternalCliToolInfo>, String> {
+    let custom_pico = state.settings.read().picoclaw_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::cli_agents::detect_external_cli_tools(&custom_pico)
+    })
+    .await
+    .map_err(|e| format!("检测本机 CLI 工具失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn run_external_cli_prompt(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tool_id: String,
+    project_dir: String,
+    prompt: String,
+) -> Result<ExternalCliRunResult, String> {
+    let custom_pico = state.settings.read().picoclaw_path.clone();
+    let tool_for_log = tool_id.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        crate::cli_agents::run_external_cli_prompt(&tool_id, &project_dir, &prompt, &custom_pico)
+    })
+    .await
+    .map_err(|e| format!("调用外部 CLI 失败: {e}"))??;
+    {
+        let db = state.db.lock();
+        let id = uuid::Uuid::new_v4().to_string();
+        let summary = format!("CLI 调度 [{}] ({}ms)", tool_for_log, res.elapsed_ms);
+        let preview = if !res.stdout.is_empty() {
+            res.stdout.chars().take(400).collect::<String>()
+        } else {
+            res.stderr.chars().take(400).collect::<String>()
+        };
+        let _ = db.insert_agent_log(&id, "cli", &summary, &preview, "");
+    }
+    let _ = app.emit("agent-logs-updated", ());
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn launch_external_cli_terminal(
+    state: State<'_, AppState>,
+    tool_id: String,
+    project_dir: String,
+) -> Result<String, String> {
+    let custom_pico = state.settings.read().picoclaw_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::cli_agents::launch_external_cli_terminal(&tool_id, &project_dir, &custom_pico)
+    })
+    .await
+    .map_err(|e| format!("打开终端失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn register_deskgoat_mcp_in_agy() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(crate::cli_agents::register_deskgoat_mcp_in_agy)
+        .await
+        .map_err(|e| format!("注册 MCP 失败: {e}"))?
 }

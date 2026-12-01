@@ -519,7 +519,7 @@ pub async fn chat_with_pet(
     }
 
     let action_instructions = format!(
-        "{}\n\n---\n你是 DeskGoat Windows 桌面助手的智能桌宠「{}」（{}）。\n当前电脑实时状态：{}\n\n回答准则：\n1. 回答自然、简练、有温度，像贴心桌面伙伴；技术/代码问题直接给清晰方案。\n2. 如果用户明确要求你操作电脑或 DeskGoat，可在回复末尾附带最多 1–2 个动作标签（界面会自动转为执行操作，不要向用户解释标签语法）：\n   - 添加桌面待办：[[ACTION:ADD_TODO:待办内容]]\n   - 切换浅色/深空灰主题：[[ACTION:SET_THEME:macos-light]] 或 [[ACTION:SET_THEME:macos-dark]]\n   - 调整系统音量(0-100)：[[ACTION:SET_VOLUME:50]]\n   - 一键智能整理桌面：[[ACTION:ORGANIZE_DESKTOP]]\n   - 打开系统工具(this_pc/taskmgr/settings/control/terminal/screenshot/calc)：[[ACTION:OPEN_PANEL:taskmgr]]\n   - 锁屏：[[ACTION:OPEN_PANEL:lock]]\n   - 退回原生 Windows 模式：[[ACTION:NATIVE_MODE]]",
+        "{}\n\n---\n你是 DeskGoat Windows 桌面助手的智能桌宠「{}」（{}），融合了轻量化小龙虾（PicoClaw）运维与日常整理能力。\n当前电脑实时状态：{}\n\n回答准则：\n1. 回答自然、简练、有温度，像贴心桌面伙伴；技术/运维/项目进度问题直接给清晰方案。\n2. 如果用户明确要求你操作电脑、记随心记、建待办、整理文件或巡检项目，可在回复末尾附带最多 1–2 个动作标签（界面会自动转为一键执行卡片，不要向用户解释标签语法）：\n   - 添加桌面待办：[[ACTION:ADD_TODO:待办内容]]\n   - 写入随心记（可带 #标签）：[[ACTION:ADD_MEMO:随心记内容 #灵感]]\n   - 汇总已登记开发项目 Git 进度：[[ACTION:PROJECT_STATUS]]\n   - 预览安全整理下载目录：[[ACTION:ORGANIZE_DOWNLOADS]]\n   - 运行安全系统巡检(disk_usage/port_scan/clean_temp)：[[ACTION:RUN_OPS:disk_usage]]\n   - 切换浅色/深空灰主题：[[ACTION:SET_THEME:macos-light]] 或 [[ACTION:SET_THEME:macos-dark]]\n   - 调整系统音量(0-100)：[[ACTION:SET_VOLUME:50]]\n   - 一键智能整理桌面：[[ACTION:ORGANIZE_DESKTOP]]\n   - 打开系统工具(this_pc/taskmgr/settings/control/terminal/screenshot/calc)：[[ACTION:OPEN_PANEL:taskmgr]]\n   - 锁屏：[[ACTION:OPEN_PANEL:lock]]\n   - 退回原生 Windows 模式：[[ACTION:NATIVE_MODE]]",
         req.pet.system_prompt, req.pet.name, req.pet.role_title, req.live_context
     );
 
@@ -533,8 +533,11 @@ pub async fn chat_with_pet(
     messages.push(serde_json::json!({ "role": "user", "content": req.message }));
 
     let endpoint = format!("{}/chat/completions", cfg.base_url.trim_end_matches('/'));
-    let client = Client::builder()
-        .timeout(std::time::Duration::from_secs(75))
+    let mut cb = Client::builder().timeout(std::time::Duration::from_secs(75));
+    if is_local {
+        cb = cb.no_proxy();
+    }
+    let client = cb
         .build()
         .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
 

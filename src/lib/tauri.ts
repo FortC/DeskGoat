@@ -201,4 +201,37 @@ export const api = {
 
   setDockMenuExpanded: (expanded: boolean) =>
     isTauri() ? invoke<void>("set_dock_menu_expanded", { expanded }) : Promise.resolve(),
+
+  // Quick Memos (随心记)
+  listMemos: () => invoke<import("../types").QuickMemo[]>("list_memos"),
+  upsertMemo: (memo: import("../types").QuickMemo) => invoke<void>("upsert_memo", { memo }),
+  deleteMemo: (id: string) => invoke<void>("delete_memo", { id }),
+
+  // Dev Projects & PicoClaw Operations
+  listDevProjects: () => invoke<import("../types").DevProject[]>("list_dev_projects"),
+  upsertDevProject: (project: import("../types").DevProject) =>
+    invoke<void>("upsert_dev_project", { project }),
+  deleteDevProject: (id: string) => invoke<void>("delete_dev_project", { id }),
+  inspectDevProjects: () => invoke<import("../types").DevProjectStatus[]>("inspect_dev_projects"),
+  previewOrganizeFolder: (dirPath: string, strategy: "by_type" | "by_date") =>
+    invoke<import("../types").OrganizePreview>("preview_organize_folder", { dirPath, strategy }),
+  applyOrganizeFolder: (targetDir: string, items: import("../types").OrganizePlanItem[]) =>
+    invoke<import("../types").AgentActionLog>("apply_organize_folder", { targetDir, items }),
+  undoAgentAction: (logId: string) => invoke<string>("undo_agent_action", { logId }),
+  runProjectOps: (op: string, projectPath?: string) =>
+    invoke<import("../types").AgentActionLog>("run_project_ops", { op, projectPath: projectPath ?? null }),
+  listAgentLogs: (limit = 20) => invoke<import("../types").AgentActionLog[]>("list_agent_logs", { limit }),
+
+  // Compliant External AI CLI & MCP Integration
+  detectExternalCliTools: () =>
+    invoke<import("../types").ExternalCliToolInfo[]>("detect_external_cli_tools"),
+  runExternalCliPrompt: (toolId: string, projectDir: string, prompt: string) =>
+    invoke<import("../types").ExternalCliRunResult>("run_external_cli_prompt", {
+      toolId,
+      projectDir,
+      prompt,
+    }),
+  launchExternalCliTerminal: (toolId: string, projectDir: string) =>
+    invoke<string>("launch_external_cli_terminal", { toolId, projectDir }),
+  registerDeskgoatMcpInAgy: () => invoke<string>("register_deskgoat_mcp_in_agy"),
 };

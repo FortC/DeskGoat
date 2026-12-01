@@ -340,6 +340,33 @@ html[data-frosted-baked="1"] .dg-menubar {
   font-variant-numeric: tabular-nums;
 }
 
+/* Smooth hidden-scrollbar horizontal rail for crowded Dock bars */
+.dg-dock-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scroll-behavior: smooth;
+}
+.dg-dock-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Low-Spec / Battery-Saver Mode: zero heavy backdrop blur, zero costly shadows/transitions */
+.dg-low-spec .dg-glass,
+.dg-low-spec .dg-glass-strong,
+.dg-low-spec .dg-dock-glass,
+.dg-low-spec .dg-pill-glass,
+.dg-low-spec .dg-menubar {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14) !important;
+}
+.dg-low-spec .dg-stage-receded {
+  filter: none !important;
+  transform: none !important;
+}
+
 input,
 textarea {
   user-select: text;

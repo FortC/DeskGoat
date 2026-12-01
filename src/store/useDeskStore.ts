@@ -9,10 +9,12 @@ import type {
   AppSettings,
   CalendarEvent,
   DesktopEntry,
+  DevProject,
   DockItem,
   FenceItemLink,
   FullWorkspaceState,
   LayoutPreset,
+  QuickMemo,
   SystemTelemetry,
   TodoItem,
   WidgetRecord,
@@ -58,6 +60,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   petY: -1,
   petScale: 1.0,
   dockScale: 1.12,
+  lowSpecMode: false,
+  dockMaxRunning: 10,
+  picoclawPath: "",
   updateChannel: "stable",
   autoCheckUpdates: true,
   wallpaper: {
@@ -88,7 +93,10 @@ export type ActiveModal =
   | "settings"
   | "create_box"
   | "dock_manager"
-  | "pet_studio";
+  | "pet_studio"
+  | "picoclaw_hub";
+
+export type PetChatTab = "chat" | "ops" | "memo";
 
 export type SettingsInitialTab = "optics" | "layouts" | "desktop" | "ai" | "backup" | "about";
 
@@ -103,6 +111,8 @@ interface DeskStore {
   dockItems: DockItem[];
   aiCards: AiCard[];
   aiPets: AiPet[];
+  memos: QuickMemo[];
+  devProjects: DevProject[];
   cardKv: Record<string, Record<string, any>>;
   layoutPresets: LayoutPreset[];
   telemetry: SystemTelemetry;
@@ -112,6 +122,7 @@ interface DeskStore {
   settingsInitialTab: SettingsInitialTab;
   editingCardId: string | null;
   petChatOpen: boolean;
+  petChatTab: PetChatTab;
   toast: string | null;
 
   hydrate: () => Promise<void>;
@@ -152,12 +163,20 @@ interface DeskStore {
   saveAiPet: (pet: AiPet, activate?: boolean) => Promise<void>;
   deleteAiPet: (id: string) => Promise<void>;
   setActivePet: (id: string) => Promise<void>;
-  setPetChatOpen: (open: boolean) => void;
+  setPetChatOpen: (open: boolean, tab?: PetChatTab) => void;
+
+  addMemo: (content: string, color?: QuickMemo["color"]) => Promise<QuickMemo | null>;
+  updateMemo: (id: string, patch: Partial<QuickMemo>) => Promise<void>;
+  deleteMemo: (id: string) => Promise<void>;
+  placeMemoWidgetOnDesktop: () => Promise<void>;
+
+  addDevProject: (name: string, path: string, cliTool?: string, notes?: string) => Promise<void>;
+  deleteDevProject: (id: string) => Promise<void>;
 
   saveLayoutPreset: (name: string, description?: string) => Promise<void>;
   applyLayoutPreset: (id: string) => Promise<void>;
   deleteLayoutPreset: (id: string) => Promise<void>;
-  applyBuiltinLayout: (mode: "bento" | "minimal" | "productivity") => Promise<void>;
+  applyBuiltinLayout: (mode: "bento" | "minimal" | "productivity" | "compact") => Promise<void>;
 
   setTelemetry: (t: SystemTelemetry) => void;
   setMediaPaused: (paused: boolean, reason: string | null) => void;
@@ -184,6 +203,8 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
   dockItems: [],
   aiCards: FLAGSHIP_AI_CARDS,
   aiPets: BUILTIN_AI_PETS,
+  memos: [],
+  devProjects: [],
   cardKv: {},
   layoutPresets: [],
   telemetry: {
@@ -207,6 +228,7 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
   settingsInitialTab: "optics",
   editingCardId: null,
   petChatOpen: false,
+  petChatTab: "chat",
   toast: null,
 
   showToast: (msg: string) => {
@@ -218,7 +240,118 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
   openModal: (modal, editingCardId = null, settingsTab = "optics") =>
     set({ activeModal: modal, editingCardId, settingsInitialTab: settingsTab }),
 
-  setPetChatOpen: (open) => set({ petChatOpen: open }),
+  setPetChatOpen: (open, tab) =>
+    set((s) => ({ petChatOpen: open, petChatTab: tab ?? s.petChatTab })),
+
+  addMemo: async (content, color = "amber") => {
+    const trimmed = content.trim();
+    if (!trimmed) return null;
+    const tags = Array.from(
+      new Set(
+        trimmed
+          .split(/\s+/)
+          .filter((w) => w.startsWith("#") && w.length > 1)
+          .map((w) => w.slice(1).trim())
+      )
+    );
+    const now = Math.floor(Date.now() / 1000);
+    const memo: QuickMemo = {
+      id: uid(),
+      content: trimmed,
+      tags,
+      pinned: false,
+      color,
+      createdAt: now,
+      updatedAt: now,
+    };
+    set({ memos: [memo, ...get().memos] });
+    if (isTauri()) await api.upsertMemo(memo);
+    get().showToast("已保存到随心记");
+    return memo;
+  },
+
+  updateMemo: async (id, patch) => {
+    const existing = get().memos.find((m) => m.id === id);
+    if (!existing) return;
+    const nextContent = patch.content !== undefined ? patch.content : existing.content;
+    const tags =
+      patch.tags !== undefined
+        ? patch.tags
+        : Array.from(
+            new Set(
+              nextContent
+                .split(/\s+/)
+                .filter((w) => w.startsWith("#") && w.length > 1)
+                .map((w) => w.slice(1).trim())
+            )
+          );
+    const updated: QuickMemo = {
+      ...existing,
+      ...patch,
+      tags,
+      updatedAt: Math.floor(Date.now() / 1000),
+    };
+    const next = get()
+      .memos.map((m) => (m.id === id ? updated : m))
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
+    set({ memos: next });
+    if (isTauri()) await api.upsertMemo(updated);
+  },
+
+  deleteMemo: async (id) => {
+    set({ memos: get().memos.filter((m) => m.id !== id) });
+    if (isTauri()) await api.deleteMemo(id);
+  },
+
+  placeMemoWidgetOnDesktop: async () => {
+    const existing = get().widgets.find((w) => w.widgetType === "memo");
+    if (existing) {
+      await get().updateWidget(existing.id, { visible: true, collapsed: false });
+      await get().bringToFront(existing.id);
+      return;
+    }
+    const vw = Math.max(1024, window.innerWidth || 1280);
+    await get().addWidget({
+      id: "widget-memo-main",
+      widgetType: "memo",
+      title: "随心记",
+      x: Math.max(24, Math.round(vw / 2 - 175)),
+      y: 56,
+      w: 350,
+      h: 300,
+      zIndex: 12,
+      collapsed: false,
+      locked: false,
+      visible: true,
+      config: { accent: "#FF9500" },
+    });
+    get().showToast("已将「随心记」组件添加到桌面");
+  },
+
+  addDevProject: async (name, path, cliTool = "agy", notes = "") => {
+    const cleanPath = path.trim();
+    if (!cleanPath) return;
+    const defaultName = cleanPath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "未命名项目";
+    const proj: DevProject = {
+      id: uid(),
+      name: name.trim() || defaultName,
+      path: cleanPath,
+      cliTool,
+      notes: notes.trim(),
+      createdAt: Math.floor(Date.now() / 1000),
+    };
+    const existing = get().devProjects.filter(
+      (p) => p.path.toLowerCase() !== cleanPath.toLowerCase()
+    );
+    set({ devProjects: [proj, ...existing] });
+    if (isTauri()) await api.upsertDevProject(proj);
+    get().showToast(`已登记开发项目「${proj.name}」`);
+  },
+
+  deleteDevProject: async (id) => {
+    set({ devProjects: get().devProjects.filter((p) => p.id !== id) });
+    if (isTauri()) await api.deleteDevProject(id);
+  },
 
   saveAiPet: async (pet, activate = true) => {
     const existing = get().aiPets.filter((p) => p.id !== pet.id);
@@ -259,6 +392,8 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
       dockItems: full.dockItems,
       aiCards: full.aiCards.length > 0 ? full.aiCards : FLAGSHIP_AI_CARDS,
       aiPets: [...BUILTIN_AI_PETS, ...customPets],
+      memos: full.memos ?? [],
+      devProjects: full.devProjects ?? [],
       cardKv: full.cardKv ?? {},
       layoutPresets: full.layoutPresets ?? [],
     });
@@ -648,6 +783,8 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
       dockItems,
       aiCards,
       aiPets: [...BUILTIN_AI_PETS, ...customPets],
+      memos: full.memos ?? [],
+      devProjects: full.devProjects ?? [],
       cardKv: full.cardKv ?? {},
       layoutPresets: full.layoutPresets ?? [],
       telemetry,
@@ -1059,11 +1196,67 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
     const cards = cur.filter((w) => w.widgetType === "ai_card");
     const todos = cur.filter((w) => w.widgetType === "todo");
     const cals = cur.filter((w) => w.widgetType === "calendar");
+    const memoWs = cur.filter((w) => w.widgetType === "memo");
 
     const next: WidgetRecord[] = [];
     let z = 1;
 
-    if (mode === "minimal") {
+    if (mode === "compact") {
+      // Low-Spec / Anti-Crowd Spacious 2-Column Layout: generous margins, fewer simultaneously open widgets!
+      const sideW = Math.min(360, Math.max(290, Math.floor((vw - padX * 2 - gap * 2) * 0.34)));
+      const rightX = vw - padX - sideW;
+      const halfH = Math.floor((availH - gap) / 2);
+      fences.forEach((f, i) => {
+        next.push({
+          ...f,
+          x: padX,
+          y: topY + (i === 0 ? 0 : halfH + gap),
+          w: sideW,
+          h: fences.length === 1 ? availH : halfH,
+          visible: i < 2,
+          collapsed: false,
+          zIndex: z++,
+        });
+      });
+      todos.forEach((t) =>
+        next.push({
+          ...t,
+          x: rightX,
+          y: topY,
+          w: sideW,
+          h: memoWs.length > 0 ? halfH : Math.floor(availH * 0.56),
+          visible: true,
+          collapsed: false,
+          zIndex: z++,
+        })
+      );
+      memoWs.forEach((m) =>
+        next.push({
+          ...m,
+          x: rightX,
+          y: topY + halfH + gap,
+          w: sideW,
+          h: halfH,
+          visible: true,
+          collapsed: false,
+          zIndex: z++,
+        })
+      );
+      // Keep heavy cards & calendar cleanly hidden in compact low-spec mode to free space & GPU
+      cards.forEach((c) => next.push({ ...c, visible: false, zIndex: z++ }));
+      cals.forEach((c) =>
+        next.push({
+          ...c,
+          x: rightX,
+          y: topY + Math.floor(availH * 0.56) + gap,
+          w: sideW,
+          h: Math.max(180, availH - Math.floor(availH * 0.56) - gap),
+          visible: memoWs.length === 0,
+          collapsed: false,
+          zIndex: z++,
+        })
+      );
+    } else if (mode === "minimal") {
       // Minimal Wallpapers Showcase: sleek thin side columns, wide open center canvas!
       const sideW = 310;
       const halfH = Math.floor((availH - gap) / 2);
@@ -1222,10 +1415,23 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
       );
     }
 
+    // Preserve any memo widgets not yet placed in non-compact layouts
+    for (const m of memoWs) {
+      if (!next.some((w) => w.id === m.id)) {
+        next.push({ ...m, zIndex: z++ });
+      }
+    }
+
     set({ widgets: next });
     if (isTauri()) await api.replaceAllWidgets(next);
     const label =
-      mode === "minimal" ? "极简壁纸沉浸布局" : mode === "productivity" ? "全效办公三列布局" : "经典 Apple Bento 布局";
+      mode === "compact"
+        ? "舒展低配防拥挤布局"
+        : mode === "minimal"
+        ? "极简壁纸沉浸布局"
+        : mode === "productivity"
+        ? "全效办公三列布局"
+        : "经典 Apple Bento 布局";
     get().showToast(`已一键应用「${label}」`);
   },
 

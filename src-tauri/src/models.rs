@@ -76,6 +76,7 @@ fn default_pet_id() -> String { "pet-goaty".to_string() }
 fn default_neg_one() -> f64 { -1.0 }
 fn default_pet_scale() -> f32 { 1.0 }
 fn default_dock_scale() -> f32 { 1.12 }
+fn default_dock_max_running() -> i32 { 10 }
 fn default_update_channel() -> String { "stable".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -156,6 +157,15 @@ pub struct AppSettings {
     /// Dock icon bar display scale (0.85 - 1.35, default 1.12 larger & crisper!)
     #[serde(default = "default_dock_scale")]
     pub dock_scale: f32,
+    /// Low-spec / battery-saver visual mode (disables heavy blur/shadows & slows polling)
+    #[serde(default)]
+    pub low_spec_mode: bool,
+    /// Maximum combined running + resident tray icons shown in Dock middle rail (4 - 24)
+    #[serde(default = "default_dock_max_running")]
+    pub dock_max_running: i32,
+    /// Optional custom path to an external `picoclaw` binary (auto-detected if empty)
+    #[serde(default)]
+    pub picoclaw_path: String,
     /// Gray-rollout update channel: "stable" | "beta"
     #[serde(default = "default_update_channel")]
     pub update_channel: String,
@@ -199,6 +209,9 @@ impl Default for AppSettings {
             pet_y: -1.0,
             pet_scale: 1.0,
             dock_scale: default_dock_scale(),
+            low_spec_mode: false,
+            dock_max_running: default_dock_max_running(),
+            picoclaw_path: String::new(),
             update_channel: default_update_channel(),
             auto_check_updates: true,
             wallpaper: WallpaperConfig::default(),
@@ -393,6 +406,10 @@ pub struct FullWorkspaceState {
     pub layout_presets: Vec<LayoutPreset>,
     #[serde(default)]
     pub ai_pets: Vec<AiPet>,
+    #[serde(default)]
+    pub memos: Vec<QuickMemo>,
+    #[serde(default)]
+    pub dev_projects: Vec<DevProject>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -544,4 +561,106 @@ pub struct BackupSnapshotInfo {
     pub path: String,
     pub size_bytes: u64,
     pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickMemo {
+    pub id: String,
+    pub content: String,
+    pub tags: Vec<String>,
+    pub pinned: bool,
+    pub color: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevProject {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    /// Preferred CLI assistant for this project: "agy" | "picoclaw" | "claude" | "codex" | "gemini"
+    pub cli_tool: String,
+    pub notes: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevProjectStatus {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub cli_tool: String,
+    pub exists: bool,
+    pub is_git: bool,
+    pub branch: String,
+    pub dirty_count: usize,
+    pub ahead: i32,
+    pub behind: i32,
+    pub last_commit: String,
+    pub last_commit_time: String,
+    pub tech_stack: Vec<String>,
+    pub version_hint: String,
+    pub recent_commits: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizePlanItem {
+    pub file_name: String,
+    pub from_path: String,
+    pub to_path: String,
+    pub category: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizePreview {
+    pub target_dir: String,
+    pub strategy: String,
+    pub total_files: usize,
+    pub total_bytes: u64,
+    pub items: Vec<OrganizePlanItem>,
+    pub summary_by_category: HashMap<String, usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentActionLog {
+    pub id: String,
+    pub kind: String,
+    pub summary: String,
+    pub detail: String,
+    pub can_undo: bool,
+    pub status: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalCliToolInfo {
+    pub id: String,
+    pub name: String,
+    pub installed: bool,
+    pub path: String,
+    pub version: String,
+    pub compliance_note: String,
+    pub mcp_supported: bool,
+    pub mcp_register_cmd: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalCliRunResult {
+    pub tool_id: String,
+    pub command_preview: String,
+    pub cwd: String,
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub elapsed_ms: u64,
 }

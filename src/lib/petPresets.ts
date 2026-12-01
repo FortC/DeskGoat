@@ -2,6 +2,72 @@ import type { AiPet } from "../types";
 
 export const BUILTIN_AI_PETS: AiPet[] = [
   {
+    id: "pet-pico",
+    name: "小龙虾 Pico",
+    roleTitle: "PicoClaw 运维整理官",
+    personality: "极速高效、爱整理、运维极客、热情靠谱",
+    greeting: "咔嚓~ 我是小龙虾 Pico！整理文件、查项目进度、记随心记、建待办都交给我！",
+    accentColor: "#FF4D4F",
+    systemPrompt:
+      "你是 DeskGoat 整合的轻量化小龙虾智能代理「Pico (PicoClaw)」。性格干练爽朗、极客范十足、偶尔带一点“咔嚓~”挥钳语气。你擅长帮用户巡检开发项目 Git 进度、预览并安全归类下载/日常文件、记录随心记（Quick Memo）、创建桌面待办，以及联动本机合规 CLI（Antigravity agy / PicoClaw / Claude）高效管理工作流。",
+    isBuiltin: true,
+    createdAt: 1700000000,
+    svgMarkup: `<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="pShell" cx="42%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FF7A6B"/>
+      <stop offset="55%" stop-color="#FF453A"/>
+      <stop offset="100%" stop-color="#C81E25"/>
+    </radialGradient>
+    <linearGradient id="pBelly" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFE0D6"/>
+      <stop offset="100%" stop-color="#FFB6A3"/>
+    </linearGradient>
+    <linearGradient id="pCore" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="64" cy="116" rx="34" ry="6.5" fill="rgba(0,0,0,0.18)"/>
+  <!-- Antennae -->
+  <path d="M52 34 C38 14, 22 14, 16 24" fill="none" stroke="#E02D2D" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M76 34 C90 14, 106 14, 112 24" fill="none" stroke="#E02D2D" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="16" cy="24" r="2.8" fill="#FF9F0A"/>
+  <circle cx="112" cy="24" r="2.8" fill="#FF9F0A"/>
+  <!-- Cute segmented tail fan -->
+  <path d="M50 104 Q64 118 78 104 L85 113 Q64 120 43 113 Z" fill="#D92727" stroke="#A6181E" stroke-width="1.5"/>
+  <!-- Little side legs -->
+  <path d="M38 82 L27 89 M39 92 L29 98 M90 82 L101 89 M89 92 L99 98" stroke="#D92727" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Big glossy left & right lobster claws -->
+  <g>
+    <path d="M37 68 C22 65, 14 54, 18 42 C21 34, 31 35, 32 45 C30 49, 26 48, 25 44 C22 50, 29 56, 40 57 Z" fill="url(#pShell)" stroke="#A6181E" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M91 68 C106 65, 114 54, 110 42 C107 34, 97 35, 96 45 C98 49, 102 48, 103 44 C106 50, 99 56, 88 57 Z" fill="url(#pShell)" stroke="#A6181E" stroke-width="1.8" stroke-linejoin="round"/>
+  </g>
+  <!-- Body & head carapace -->
+  <ellipse cx="64" cy="84" rx="26" ry="24" fill="url(#pShell)" stroke="#A6181E" stroke-width="1.8"/>
+  <ellipse cx="64" cy="88" rx="16" ry="15" fill="url(#pBelly)" opacity="0.92"/>
+  <!-- AI PicoClaw chest core badge -->
+  <circle cx="64" cy="86" r="7.5" fill="url(#pCore)" stroke="#FFFFFF" stroke-width="1.8"/>
+  <path d="M61 86 L63.5 88.5 L67.5 83.5" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Head dome -->
+  <ellipse cx="64" cy="54" rx="27" ry="23" fill="url(#pShell)" stroke="#A6181E" stroke-width="1.8"/>
+  <ellipse cx="55" cy="40" rx="10" ry="4.5" transform="rotate(-16 55 40)" fill="#FFFFFF" opacity="0.26"/>
+  <!-- Cute expressive eyes -->
+  <g class="dg-pet-eye">
+    <circle cx="52" cy="53" r="6.8" fill="#FFFFFF" stroke="#A6181E" stroke-width="1.4"/>
+    <circle cx="53" cy="53.5" r="4.2" fill="#1D1D1F"/>
+    <circle cx="51.5" cy="51.6" r="1.7" fill="#FFFFFF"/>
+    <circle cx="76" cy="53" r="6.8" fill="#FFFFFF" stroke="#A6181E" stroke-width="1.4"/>
+    <circle cx="75" cy="53.5" r="4.2" fill="#1D1D1F"/>
+    <circle cx="73.5" cy="51.6" r="1.7" fill="#FFFFFF"/>
+  </g>
+  <!-- Rosy cheeks & cheerful smile -->
+  <ellipse cx="42" cy="61" rx="4.8" ry="2.6" fill="#FFD1C7" opacity="0.72"/>
+  <ellipse cx="86" cy="61" rx="4.8" ry="2.6" fill="#FFD1C7" opacity="0.72"/>
+  <path d="M58 63 Q64 68.5 70 63" fill="none" stroke="#FFF4F0" stroke-width="2.3" stroke-linecap="round"/>
+</svg>`,
+  },
+  {
     id: "pet-goaty",
     name: "小山羊 Goaty",
     roleTitle: "DeskGoat 桌面管家",

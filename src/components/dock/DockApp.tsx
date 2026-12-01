@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   ArrowLeft,
   ArrowRight,
   BellOff,
   Bot,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Cpu,
   ExternalLink,
@@ -50,6 +52,27 @@ interface CoreAction {
 function normBaseName(p: string): string {
   const leaf = p.replace(/\\/g, "/").split("/").pop() || "";
   return leaf.replace(/\.(exe|lnk)$/i, "").toLowerCase();
+}
+
+/** Canonicalizes IM / office app exe & display names so the same app never appears twice in Dock */
+function canonAppKey(exeOrTarget: string, name: string): string {
+  const full = `${exeOrTarget} ${name}`.toLowerCase();
+  if (full.includes("wxwork") || full.includes("wecom") || full.includes("企业微信")) return "wxwork";
+  if (full.includes("wechat") || full.includes("weixin") || full.includes("微信")) return "wechat";
+  if (
+    full.includes("epoint") ||
+    full.includes("xindian") ||
+    full.includes("新点") ||
+    full.includes("协同通") ||
+    full.includes("即时通讯")
+  ) {
+    return "epoint";
+  }
+  if (full.includes("feishu") || full.includes("lark") || full.includes("飞书")) return "feishu";
+  if (full.includes("dingtalk") || full.includes("钉钉")) return "dingtalk";
+  const base = normBaseName(exeOrTarget);
+  if (base === "qq" || base === "qqnt") return "qq";
+  return base || name.trim().toLowerCase();
 }
 
 function matchesAlertToApp(
@@ -118,10 +141,13 @@ export const DockApp: React.FC = () => {
   const [themeStyle, setThemeStyle] = useState<string>("macos-light");
   const [dockPosition, setDockPosition] = useState<string>("bottom");
   const [dockScale, setDockScale] = useState<number>(1.12);
+  const [dockMaxRunning, setDockMaxRunning] = useState<number>(10);
+  const [lowSpecMode, setLowSpecMode] = useState<boolean>(false);
   const [vpWidth, setVpWidth] = useState<number>(() =>
     typeof window !== "undefined" ? window.innerWidth : 1600
   );
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [hoverTip, setHoverTip] = useState<{ text: string; x: number } | null>(null);
   const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
   const [ctxItem, setCtxItem] = useState<{ item: DockItem; idx: number; x: number } | null>(null);
   const [ctxWin, setCtxWin] = useState<{ win: RunningWindowItem; x: number } | null>(null);
@@ -131,14 +157,32 @@ export const DockApp: React.FC = () => {
     "idle"
   );
   const [dropActive, setDropActive] = useState(false);
+  const scrollRailRef = useRef<HTMLDivElement | null>(null);
+  const [scrollState, setScrollState] = useState<{ canLeft: boolean; canRight: boolean }>({
+    canLeft: false,
+    canRight: false,
+  });
 
   const hasCtxMenu = Boolean(ctxItem || ctxWin || ctxTray || pcMenuX !== null);
+
+  const updateScrollArrows = () => {
+    const el = scrollRailRef.current;
+    if (!el) return;
+    const canLeft = el.scrollLeft > 4;
+    const canRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setScrollState((prev) =>
+      prev.canLeft === canLeft && prev.canRight === canRight ? prev : { canLeft, canRight }
+    );
+  };
 
   // Dynamically expand OS Dock window headroom while a context menu is open (0 clipping, 0 idle click capture!)
   useEffect(() => {
     if (!isTauri()) return;
     api.setDockMenuExpanded(hasCtxMenu).catch(() => {});
-    if (hasCtxMenu) setHoverIdx(null);
+    if (hasCtxMenu) {
+      setHoverIdx(null);
+      setHoverTip(null);
+    }
   }, [hasCtxMenu]);
 
   useEffect(() => {
@@ -148,6 +192,9 @@ export const DockApp: React.FC = () => {
       if (s.settings?.themeStyle) setThemeStyle(s.settings.themeStyle);
       if (s.settings?.dockPosition) setDockPosition(s.settings.dockPosition);
       if (typeof s.settings?.dockScale === "number") setDockScale(s.settings.dockScale);
+      if (typeof s.settings?.dockMaxRunning === "number")
+        setDockMaxRunning(s.settings.dockMaxRunning);
+      if (typeof s.settings?.lowSpecMode === "boolean") setLowSpecMode(s.settings.lowSpecMode);
     });
     api.getSystemSpecialIcons().then((ic) => setSpecialIcons(ic)).catch(() => {});
     api.listRunningWindows().then((rw) => setRunningWindows(rw)).catch(() => {});
@@ -177,6 +224,8 @@ export const DockApp: React.FC = () => {
           if (s.themeStyle) setThemeStyle(s.themeStyle);
           if (s.dockPosition) setDockPosition(s.dockPosition);
           if (typeof s.dockScale === "number") setDockScale(s.dockScale);
+          if (typeof s.dockMaxRunning === "number") setDockMaxRunning(s.dockMaxRunning);
+          if (typeof s.lowSpecMode === "boolean") setLowSpecMode(s.lowSpecMode);
         })
       );
       unsubs.push(
@@ -273,12 +322,16 @@ export const DockApp: React.FC = () => {
 
     for (const item of dockItems) {
       const targetKey = normBaseName(item.target);
+      const cKey = canonAppKey(item.target, item.name);
       const nameKey = item.name.toLowerCase();
       if (targetKey) matchedExeKeys.add(targetKey);
+      if (cKey) matchedExeKeys.add(cKey);
       const match = runningWindows.find((rw) => {
         const rwKey = normBaseName(rw.exePath);
+        const rwCanon = canonAppKey(rw.exePath, rw.appName);
         return (
           rwKey === targetKey ||
+          (cKey && rwCanon === cKey) ||
           rw.appName.toLowerCase() === nameKey ||
           (nameKey.length >= 3 && rwKey.includes(nameKey))
         );
@@ -287,7 +340,9 @@ export const DockApp: React.FC = () => {
         map.set(item.id, match);
         matchedHwnds.add(match.hwnd);
         const mk = normBaseName(match.exePath);
+        const mc = canonAppKey(match.exePath, match.appName);
         if (mk) matchedExeKeys.add(mk);
+        if (mc) matchedExeKeys.add(mc);
       }
       const alertMatch = unreadAlerts.find((al) =>
         matchesAlertToApp(al, item.target, item.name, match?.hwnd)
@@ -297,7 +352,7 @@ export const DockApp: React.FC = () => {
         matchedAlertKeys.add(alertMatch.appKey);
       } else if (match?.hasUnread) {
         pinnedUnread.set(item.id, {
-          appKey: normBaseName(match.exePath) || item.id,
+          appKey: canonAppKey(match.exePath, item.name) || item.id,
           appName: item.name,
           exePath: match.exePath,
           hwnd: match.hwnd,
@@ -311,12 +366,28 @@ export const DockApp: React.FC = () => {
       }
     }
 
-    // Expanded capacity: up to 18 unpinned running windows (was 6!)
-    const extra = runningWindows.filter((rw) => !matchedHwnds.has(rw.hwnd)).slice(0, 18);
+    // Strict canonical dedup across unpinned running windows + user-configurable middle rail cap!
+    const middleCap = Math.max(4, Math.min(24, dockMaxRunning || 10));
+    const dedupRunning: RunningWindowItem[] = [];
+    for (const rw of runningWindows) {
+      if (matchedHwnds.has(rw.hwnd)) continue;
+      const rk = normBaseName(rw.exePath);
+      const rc = canonAppKey(rw.exePath, rw.appName);
+      if ((rc && matchedExeKeys.has(rc)) || (rk && matchedExeKeys.has(rk))) continue;
+      if (rk) matchedExeKeys.add(rk);
+      if (rc) matchedExeKeys.add(rc);
+      dedupRunning.push(rw);
+    }
+    // Prioritize unread & active windows first inside the middle cap
+    dedupRunning.sort((a, b) => {
+      const au = a.hasUnread ? 2 : a.isActive ? 1 : 0;
+      const bu = b.hasUnread ? 2 : b.isActive ? 1 : 0;
+      return bu - au;
+    });
+    const extra = dedupRunning.slice(0, middleCap);
     const extraUnread = new Map<number, AppUnreadAlert>();
     for (const rw of extra) {
-      const rk = normBaseName(rw.exePath);
-      if (rk) matchedExeKeys.add(rk);
+      const rk = canonAppKey(rw.exePath, rw.appName);
       const alertMatch = unreadAlerts.find((al) =>
         matchesAlertToApp(al, rw.exePath, rw.appName, rw.hwnd)
       );
@@ -339,19 +410,23 @@ export const DockApp: React.FC = () => {
       }
     }
 
-    // Resident background tray apps (e.g. WeChat / Epoint / QQ / DingTalk minimized to tray!)
+    // Resident background tray apps (deduplicated strictly by canonical key & capped together with running apps!)
     const trayUnread = new Map<string, AppUnreadAlert>();
     const residentCandidates: SystemTrayApp[] = [];
     for (const ta of trayApps) {
       const tk = normBaseName(ta.exePath);
-      if (!tk || matchedExeKeys.has(tk)) continue;
+      const tc = canonAppKey(ta.exePath, ta.name);
+      if ((!tk && !tc) || (tk && matchedExeKeys.has(tk)) || (tc && matchedExeKeys.has(tc))) {
+        continue;
+      }
       if (
         dockItems.some((d) => d.name.toLowerCase() === ta.name.toLowerCase()) ||
         extra.some((rw) => rw.appName.toLowerCase() === ta.name.toLowerCase())
       ) {
         continue;
       }
-      matchedExeKeys.add(tk);
+      if (tk) matchedExeKeys.add(tk);
+      if (tc) matchedExeKeys.add(tc);
       const alertMatch = unreadAlerts.find((al) => matchesAlertToApp(al, ta.exePath, ta.name));
       if (alertMatch) {
         trayUnread.set(ta.id, alertMatch);
@@ -359,21 +434,17 @@ export const DockApp: React.FC = () => {
       }
       residentCandidates.push(ta);
     }
-    // Prioritize tray apps that have unread messages first, then keep up to 10 resident tray apps
     residentCandidates.sort((a, b) => {
       const au = trayUnread.has(a.id) ? 1 : 0;
       const bu = trayUnread.has(b.id) ? 1 : 0;
       return bu - au;
     });
-    const isCompactVp = vpWidth < 1450;
-    const maxTraySlots = isCompactVp
-      ? Math.max(4, Math.min(7, 16 - extra.length))
-      : Math.max(5, Math.min(10, 22 - extra.length));
-    const residentTray = residentCandidates.slice(0, maxTraySlots);
+    const remainingMiddleSlots = Math.max(0, middleCap - extra.length);
+    const residentTray = residentCandidates.slice(0, remainingMiddleSlots);
 
     const trayUnreads = unreadAlerts
       .filter((al) => !matchedAlertKeys.has(al.appKey))
-      .slice(0, 8);
+      .slice(0, 6);
 
     return {
       pinnedRunningMap: map,
@@ -384,7 +455,7 @@ export const DockApp: React.FC = () => {
       trayUnreadMap: trayUnread,
       trayOnlyUnreads: trayUnreads,
     };
-  }, [dockItems, runningWindows, trayApps, unreadAlerts, vpWidth]);
+  }, [dockItems, runningWindows, trayApps, unreadAlerts, dockMaxRunning]);
 
   const coreActions: CoreAction[] = [
     {
@@ -396,13 +467,13 @@ export const DockApp: React.FC = () => {
     },
     {
       id: "core-pet",
-      label: "AI 桌面宠物对话 (Alt+P) · 右键 AI 造宠",
+      label: "AI 桌宠与小龙虾对话 (Alt+P) · 右键打开小龙虾运维与项目控制台",
       gradient: "from-[#FF6B9D] to-[#AF52DE]",
       icon: <Bot className="w-5 h-5 text-white drop-shadow-xs" />,
       onClick: () => api.triggerDesktopAction("open_pet_chat"),
       onContextMenu: (e) => {
         e.preventDefault();
-        api.triggerDesktopAction("open_pet_studio");
+        api.triggerDesktopAction("open_picoclaw_hub");
       },
     },
     {
@@ -461,20 +532,18 @@ export const DockApp: React.FC = () => {
   ];
 
   const getScale = (index: number) => {
-    if (hoverIdx === null) return 1;
+    if (lowSpecMode || hoverIdx === null) return 1;
     const dist = Math.abs(index - hoverIdx);
-    if (dist === 0) return 1.32;
-    if (dist === 1) return 1.15;
-    if (dist === 2) return 1.05;
+    if (dist === 0) return 1.24;
+    if (dist === 1) return 1.1;
     return 1;
   };
 
   const getLift = (index: number) => {
-    if (hoverIdx === null) return 0;
+    if (lowSpecMode || hoverIdx === null) return 0;
     const dist = Math.abs(index - hoverIdx);
-    if (dist === 0) return -10;
-    if (dist === 1) return -5;
-    if (dist === 2) return -2;
+    if (dist === 0) return -7;
+    if (dist === 1) return -3;
     return 0;
   };
 
@@ -586,37 +655,61 @@ export const DockApp: React.FC = () => {
   const coreStartIdx =
     trayUnreadStartIdx + trayOnlyUnreads.length + (hasRunningOrTray ? 1 : 0);
 
-  // Larger, crisper macOS Dock sizing driven by user `dockScale` (default 1.12 -> ~50–58px icons!)
-  // AND viewport-aware math so ALL icons stay big & bold while fitting 100% edge-to-edge (zero right-edge clipping!).
-  const appSlots =
-    1 +
-    dockItems.length +
-    extraRunning.length +
-    residentTrayApps.length +
-    trayOnlyUnreads.length;
-  const totalSlots = appSlots + coreActions.length;
-  const showDockTelemetry = Boolean(telemetry) && vpWidth >= 1480;
+  // Comfortable, readable macOS Dock icon sizing driven by user `dockScale` (NEVER collapses to tiny 26px!)
+  // When many apps are open, the middle app rail smoothly scrolls horizontally with mouse-wheel & arrows!
+  const showDockTelemetry = Boolean(telemetry) && vpWidth >= 1520 && !lowSpecMode;
   const clampedScale = Math.max(0.85, Math.min(1.35, dockScale || 1.12));
-  const desiredBoxPx = Math.max(42, Math.min(62, Math.round(50 * clampedScale)));
-  const gapPx = vpWidth < 1400 || totalSlots > 22 ? 4 : 6;
-  const fixedOverhead =
-    28 + // outer horizontal padding
-    (showDockTelemetry ? 84 : 0) +
-    34 + // '+' button
-    (hasRunningOrTray ? 28 : 18) + // dividers
-    totalSlots * gapPx;
-  const effectiveSlotUnits = appSlots + coreActions.length * 0.84;
-  const maxFitBoxPx = Math.floor(
-    Math.max(36, (vpWidth - 16 - fixedOverhead) / Math.max(1, effectiveSlotUnits))
-  );
-  const boxPx = Math.max(36, Math.min(desiredBoxPx, maxFitBoxPx));
+  const baseTargetPx = vpWidth < 1380 ? 44 : 48;
+  const boxPx = Math.max(40, Math.min(60, Math.round(baseTargetPx * clampedScale)));
   const imgPx = Math.round(boxPx * 0.88);
   const corePx = Math.round(boxPx * 0.84);
   const boxStyle: React.CSSProperties = { width: boxPx, height: boxPx };
   const imgStyle: React.CSSProperties = { width: imgPx, height: imgPx };
   const coreStyle: React.CSSProperties = { width: corePx, height: corePx };
+  const gapPx = vpWidth < 1400 ? 4 : 6;
   const dockGap = gapPx <= 4 ? "gap-1 px-2.5" : "gap-1.5 px-3.5";
-  const tipPosClass = isTopDocked ? "-bottom-10" : "-top-10";
+
+  // Max width available for the horizontally-scrollable middle app rail so the Dock NEVER clips off-screen!
+  const leftAnchorW = boxPx + 16;
+  const rightCoreW = coreActions.length * (corePx + gapPx) + 20 + (showDockTelemetry ? 92 : 0);
+  const maxScrollRailW = Math.max(220, vpWidth - 36 - leftAnchorW - rightCoreW);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(updateScrollArrows);
+    return () => cancelAnimationFrame(id);
+  }, [
+    dockItems.length,
+    extraRunning.length,
+    residentTrayApps.length,
+    trayOnlyUnreads.length,
+    vpWidth,
+    boxPx,
+  ]);
+
+  const showHover = (slot: number, text: string, e: React.MouseEvent<HTMLElement>) => {
+    if (hasCtxMenu) return;
+    setHoverIdx(slot);
+    const r = e.currentTarget.getBoundingClientRect();
+    setHoverTip({ text, x: r.left + r.width / 2 });
+  };
+
+  const handleRailWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const el = scrollRailRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth + 2) return;
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (delta !== 0) {
+      e.preventDefault();
+      el.scrollLeft += delta * 1.15;
+      updateScrollArrows();
+    }
+  };
+
+  const scrollRailBy = (dx: number) => {
+    const el = scrollRailRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dx, behavior: "smooth" });
+    setTimeout(updateScrollArrows, 260);
+  };
 
   const clampMenuX = (rawX: number, menuW: number) => {
     const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
@@ -629,11 +722,31 @@ export const DockApp: React.FC = () => {
 
   return (
     <div
-      onMouseLeave={() => setHoverIdx(null)}
+      onMouseLeave={() => {
+        setHoverIdx(null);
+        setHoverTip(null);
+      }}
       className={`w-screen h-screen flex ${
         isTopDocked ? "items-start pt-2 pb-12" : "items-end pt-12 pb-2"
-      } justify-center px-3 bg-transparent overflow-visible ${themeClass}`}
+      } justify-center px-3 bg-transparent overflow-visible ${themeClass} ${
+        lowSpecMode ? "dg-low-spec" : ""
+      }`}
     >
+      {/* Floating Non-Clipping Tooltip rendered outside horizontal scroll rail */}
+      {hoverTip && !hasCtxMenu && (
+        <div
+          style={{
+            position: "fixed",
+            left: Math.max(16, Math.min(vpWidth - 16, hoverTip.x)),
+            transform: "translateX(-50%)",
+            ...(isTopDocked ? { top: boxPx + 36 } : { bottom: boxPx + 36 }),
+          }}
+          className="px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[280px] truncate z-50"
+        >
+          {hoverTip.text}
+        </div>
+      )}
+
       <div
         data-testid="dock-bar"
         className={`relative flex items-center ${dockGap} py-2.5 rounded-[24px] dg-dock-glass dg-dock-transition max-w-full ${
@@ -645,16 +758,9 @@ export const DockApp: React.FC = () => {
         } ${dropActive ? "ring-2 ring-[var(--dg-accent)] scale-[1.02]" : ""}`}
       >
         {/* Slot #0 (macOS Finder Position): Dedicated "此电脑 (我的电脑)" Native Shortcut */}
-        <div className="relative flex flex-col items-center">
-          {hoverIdx === 0 && !hasCtxMenu && (
-            <div
-              className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none z-40`}
-            >
-              此电脑（右键更多系统入口）
-            </div>
-          )}
+        <div className="relative flex flex-col items-center shrink-0">
           <button
-            onMouseEnter={() => !hasCtxMenu && setHoverIdx(0)}
+            onMouseEnter={(e) => showHover(0, "此电脑（右键更多系统入口）", e)}
             onClick={() => api.launchTarget("shell:MyComputerFolder")}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -666,7 +772,9 @@ export const DockApp: React.FC = () => {
             style={{
               ...boxStyle,
               transform: `translate3d(0, ${pcLift}px, 0) scale(${pcScale})`,
-              transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+              transition: lowSpecMode
+                ? "none"
+                : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
             }}
             className="rounded-[13px] flex items-center justify-center cursor-pointer will-change-transform"
           >
@@ -690,6 +798,27 @@ export const DockApp: React.FC = () => {
           <span className="mt-1 w-1.5 h-1 rounded-full bg-[var(--dg-accent)]" />
         </div>
 
+        {/* Left scroll chevron (shown smoothly only when middle rail overflows!) */}
+        {scrollState.canLeft && (
+          <button
+            data-testid="dock-scroll-left"
+            title="向左滚动 Dock 应用"
+            onClick={() => scrollRailBy(-220)}
+            className="w-6 h-9 mb-1.5 rounded-lg bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] flex items-center justify-center text-[var(--dg-fg-sec)] hover:text-[var(--dg-fg)] transition-colors cursor-pointer shrink-0"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        )}
+
+        {/* Smooth Horizontally-Scrollable Middle Rail (Pinned + Running + Resident Apps; wheel scrolls horizontally!) */}
+        <div
+          ref={scrollRailRef}
+          data-testid="dock-scroll-rail"
+          style={{ maxWidth: maxScrollRailW }}
+          onScroll={updateScrollArrows}
+          onWheel={handleRailWheel}
+          className="flex items-center gap-1.5 overflow-x-auto dg-dock-scroll py-2 -my-2 px-1 shrink min-w-0"
+        >
         {/* Pinned Windows Applications — large crisp 128x128 Retina icons + smart focus-existing click! */}
         {dockItems.map((item, idx) => {
           const slot = idx + 1;
@@ -705,24 +834,19 @@ export const DockApp: React.FC = () => {
             ? `${item.name} · 运行中`
             : item.name;
           return (
-            <div key={item.id} className="relative flex flex-col items-center">
-              {hoverIdx === slot && !hasCtxMenu && (
-                <div
-                  className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[240px] truncate z-40`}
-                >
-                  {tooltipText}
-                </div>
-              )}
+            <div key={item.id} className="relative flex flex-col items-center shrink-0">
               <div
                 style={{
                   transform: `translate3d(0, ${lift}px, 0) scale(${scale})`,
-                  transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+                  transition: lowSpecMode
+                    ? "none"
+                    : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                 }}
                 className="relative will-change-transform"
               >
                 <button
                   data-testid="dock-pinned-item"
-                  onMouseEnter={() => !hasCtxMenu && setHoverIdx(slot)}
+                  onMouseEnter={(e) => showHover(slot, tooltipText, e)}
                   onClick={() => {
                     if (unread) {
                       api.clearAppUnread(unread.appKey, running?.hwnd ?? (unread.hwnd || undefined));
@@ -793,7 +917,7 @@ export const DockApp: React.FC = () => {
           <Plus className="w-4 h-4" />
         </button>
 
-        {/* Live Running Windows & Background Resident Tray Apps (Expanded macOS Dock middle section!) */}
+        {/* Live Running Windows & Background Resident Tray Apps (Inside smooth horizontal scroll rail!) */}
         {hasRunningOrTray && (
           <>
             <div className="w-[1px] h-10 bg-[var(--dg-divider)] mx-0.5 mb-1.5 shrink-0" />
@@ -802,34 +926,28 @@ export const DockApp: React.FC = () => {
               const scale = getScale(slot);
               const lift = isTopDocked ? -getLift(slot) : getLift(slot);
               const unread = extraUnreadMap.get(rw.hwnd);
+              const tip = unread
+                ? `${rw.appName} · ${
+                    unread.unreadCount > 0 ? `有 ${unread.unreadCount} 条新消息` : "收到新消息"
+                  }`
+                : rw.title;
               return (
                 <div
                   key={rw.hwnd}
                   data-testid="dock-running-item"
-                  className="relative flex flex-col items-center"
+                  className="relative flex flex-col items-center shrink-0"
                 >
-                  {hoverIdx === slot && !hasCtxMenu && (
-                    <div
-                      className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[260px] truncate z-40`}
-                    >
-                      {unread
-                        ? `${rw.appName} · ${
-                            unread.unreadCount > 0
-                              ? `有 ${unread.unreadCount} 条新消息`
-                              : "收到新消息"
-                          }`
-                        : rw.title}
-                    </div>
-                  )}
                   <div
                     style={{
                       transform: `translate3d(0, ${lift}px, 0) scale(${scale})`,
-                      transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+                      transition: lowSpecMode
+                        ? "none"
+                        : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                     }}
                     className="relative will-change-transform"
                   >
                     <button
-                      onMouseEnter={() => !hasCtxMenu && setHoverIdx(slot)}
+                      onMouseEnter={(e) => showHover(slot, tip, e)}
                       onClick={() => {
                         if (unread) api.clearAppUnread(unread.appKey, rw.hwnd);
                         api.toggleRunningWindow(rw.hwnd);
@@ -879,34 +997,28 @@ export const DockApp: React.FC = () => {
               const scale = getScale(slot);
               const lift = isTopDocked ? -getLift(slot) : getLift(slot);
               const unread = trayUnreadMap.get(ta.id);
+              const tip = unread
+                ? `${ta.name} · ${
+                    unread.unreadCount > 0 ? `有 ${unread.unreadCount} 条新消息` : "收到新消息"
+                  }`
+                : `${ta.name} · 后台驻留（点击唤出）`;
               return (
                 <div
                   key={`tray-${ta.id}`}
                   data-testid="dock-resident-tray-item"
-                  className="relative flex flex-col items-center"
+                  className="relative flex flex-col items-center shrink-0"
                 >
-                  {hoverIdx === slot && !hasCtxMenu && (
-                    <div
-                      className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[260px] truncate z-40`}
-                    >
-                      {unread
-                        ? `${ta.name} · ${
-                            unread.unreadCount > 0
-                              ? `有 ${unread.unreadCount} 条新消息`
-                              : "收到新消息"
-                          }`
-                        : `${ta.name} · 后台驻留（点击唤出）`}
-                    </div>
-                  )}
                   <div
                     style={{
                       transform: `translate3d(0, ${lift}px, 0) scale(${scale})`,
-                      transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+                      transition: lowSpecMode
+                        ? "none"
+                        : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                     }}
                     className="relative will-change-transform"
                   >
                     <button
-                      onMouseEnter={() => !hasCtxMenu && setHoverIdx(slot)}
+                      onMouseEnter={(e) => showHover(slot, tip, e)}
                       onClick={() => {
                         if (unread) api.clearAppUnread(unread.appKey, unread.hwnd || undefined);
                         api.activateSystemTrayApp(ta.pid, ta.exePath);
@@ -953,29 +1065,26 @@ export const DockApp: React.FC = () => {
               const slot = trayUnreadStartIdx + idx;
               const scale = getScale(slot);
               const lift = isTopDocked ? -getLift(slot) : getLift(slot);
+              const tip = `${al.appName} · ${
+                al.unreadCount > 0 ? `有 ${al.unreadCount} 条新消息` : "收到新消息"
+              }（右键可消除）`;
               return (
                 <div
                   key={`unread-${al.appKey}`}
                   data-testid="dock-tray-unread-item"
-                  className="relative flex flex-col items-center"
+                  className="relative flex flex-col items-center shrink-0"
                 >
-                  {hoverIdx === slot && !hasCtxMenu && (
-                    <div
-                      className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none max-w-[240px] truncate z-40`}
-                    >
-                      {al.appName} ·{" "}
-                      {al.unreadCount > 0 ? `有 ${al.unreadCount} 条新消息` : "收到新消息"}（右键可消除）
-                    </div>
-                  )}
                   <div
                     style={{
                       transform: `translate3d(0, ${lift}px, 0) scale(${scale})`,
-                      transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+                      transition: lowSpecMode
+                        ? "none"
+                        : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                     }}
                     className="relative will-change-transform"
                   >
                     <button
-                      onMouseEnter={() => !hasCtxMenu && setHoverIdx(slot)}
+                      onMouseEnter={(e) => showHover(slot, tip, e)}
                       onClick={() => {
                         api.clearAppUnread(al.appKey, al.hwnd || undefined);
                         if (al.hwnd) {
@@ -1016,6 +1125,19 @@ export const DockApp: React.FC = () => {
             })}
           </>
         )}
+        </div>
+
+        {/* Right scroll chevron (shown smoothly only when middle rail overflows!) */}
+        {scrollState.canRight && (
+          <button
+            data-testid="dock-scroll-right"
+            title="向右滚动 Dock 应用（也可直接上下滚动鼠标滚轮）"
+            onClick={() => scrollRailBy(220)}
+            className="w-6 h-9 mb-1.5 rounded-lg bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] flex items-center justify-center text-[var(--dg-fg-sec)] hover:text-[var(--dg-fg)] transition-colors cursor-pointer shrink-0"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        )}
 
         {/* Authentic macOS Dock Divider */}
         <div className="w-[1px] h-10 bg-[var(--dg-divider)] mx-0.5 mb-1.5 shrink-0" />
@@ -1026,22 +1148,17 @@ export const DockApp: React.FC = () => {
           const scale = getScale(globalIdx);
           const lift = isTopDocked ? -getLift(globalIdx) : getLift(globalIdx);
           return (
-            <div key={act.id} className="relative flex flex-col items-center">
-              {hoverIdx === globalIdx && !hasCtxMenu && (
-                <div
-                  className={`absolute ${tipPosClass} px-2.5 py-1 rounded-lg dg-pill-glass text-[11.5px] font-medium text-[var(--dg-fg)] whitespace-nowrap shadow-lg pointer-events-none z-40`}
-                >
-                  {act.label}
-                </div>
-              )}
+            <div key={act.id} className="relative flex flex-col items-center shrink-0">
               <button
-                onMouseEnter={() => !hasCtxMenu && setHoverIdx(globalIdx)}
+                onMouseEnter={(e) => showHover(globalIdx, act.label, e)}
                 onClick={act.onClick}
                 onContextMenu={act.onContextMenu}
                 style={{
                   ...coreStyle,
                   transform: `translate3d(0, ${lift}px, 0) scale(${scale})`,
-                  transition: "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+                  transition: lowSpecMode
+                    ? "none"
+                    : "transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)",
                 }}
                 className={`rounded-[12px] bg-gradient-to-b ${act.gradient} flex items-center justify-center shadow-[0_4px_10px_rgba(0,0,0,0.22),inset_0_0.5px_0_rgba(255,255,255,0.45)] cursor-pointer will-change-transform mb-1.5`}
               >

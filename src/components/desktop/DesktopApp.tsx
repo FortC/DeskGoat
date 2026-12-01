@@ -38,6 +38,7 @@ import {
   Sliders,
   SlidersHorizontal,
   Sparkles,
+  StickyNote,
   Sun,
   Moon,
   Terminal,
@@ -56,6 +57,7 @@ import { FenceWidget } from "./FenceWidget";
 import { TodoWidget } from "./TodoWidget";
 import { CalendarWidget } from "./CalendarWidget";
 import { AiCardWidget } from "./AiCardWidget";
+import { MemoWidget } from "./MemoWidget";
 import { DesktopPetWidget } from "./DesktopPetWidget";
 import { AiCardStudioModal } from "../modals/AiCardStudioModal";
 import { WallpaperModal } from "../modals/WallpaperModal";
@@ -63,6 +65,7 @@ import { CreateBoxModal } from "../modals/CreateBoxModal";
 import { SettingsBackupModal } from "../modals/SettingsBackupModal";
 import { DockManagerModal } from "../modals/DockManagerModal";
 import { PetStudioModal } from "../modals/PetStudioModal";
+import { PicoClawHubModal } from "../modals/PicoClawHubModal";
 import { api, isTauri } from "../../lib/tauri";
 import { BUILTIN_AI_PETS } from "../../lib/petPresets";
 import type {
@@ -93,6 +96,7 @@ export const DesktopApp: React.FC = () => {
   const updateSettings = useDeskStore((s) => s.updateSettings);
   const openModal = useDeskStore((s) => s.openModal);
   const setPetChatOpen = useDeskStore((s) => s.setPetChatOpen);
+  const placeMemoWidgetOnDesktop = useDeskStore((s) => s.placeMemoWidgetOnDesktop);
   const setTelemetry = useDeskStore((s) => s.setTelemetry);
   const setMediaPaused = useDeskStore((s) => s.setMediaPaused);
   const showToast = useDeskStore((s) => s.showToast);
@@ -371,6 +375,18 @@ export const DesktopApp: React.FC = () => {
         })
       );
       unsubs.push(
+        await api.onEvent<void>("memos-updated", async () => {
+          const memos = await api.listMemos().catch(() => null);
+          if (memos) useDeskStore.setState({ memos });
+        })
+      );
+      unsubs.push(
+        await api.onEvent<void>("projects-updated", async () => {
+          const devProjects = await api.listDevProjects().catch(() => null);
+          if (devProjects) useDeskStore.setState({ devProjects });
+        })
+      );
+      unsubs.push(
         await api.onEvent<AppSettings>("settings-updated", (s) => {
           useDeskStore.setState({ settings: s });
         })
@@ -423,9 +439,13 @@ export const DesktopApp: React.FC = () => {
           else if (act === "create_box") openModal("create_box");
           else if (act === "open_dock_manager") openModal("dock_manager");
           else if (act === "open_pet_studio") openModal("pet_studio");
-          else if (act === "open_pet_chat") {
+          else if (act === "open_picoclaw_hub") openModal("picoclaw_hub");
+          else if (act === "open_quick_memo") {
             updateSettings({ petEnabled: true });
-            setPetChatOpen(true);
+            setPetChatOpen(true, "memo");
+          } else if (act === "open_pet_chat") {
+            updateSettings({ petEnabled: true });
+            setPetChatOpen(true, "chat");
           } else if (act === "auto_organize") autoOrganizeDesktop();
           else if (act.startsWith("confirm_power:")) {
             const p = act.replace("confirm_power:", "") as
@@ -488,6 +508,8 @@ export const DesktopApp: React.FC = () => {
         }
       }}
       className={`relative w-screen h-screen overflow-hidden dg-mode-transition ${themeClass} ${
+        settings.lowSpecMode ? "dg-low-spec" : ""
+      } ${
         modeTransition === "leaving"
           ? "dg-mode-leaving"
           : modeTransition === "prepare_enter"
@@ -589,6 +611,25 @@ export const DesktopApp: React.FC = () => {
                       className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white flex items-center gap-2 text-left text-xs cursor-pointer"
                     >
                       <Wand2 className="w-3.5 h-3.5" /> AI 桌面宠物工坊
+                    </button>
+                    <button
+                      data-testid="menu-picoclaw-hub-btn"
+                      onClick={() => {
+                        setSystemMenuOpen(false);
+                        openModal("picoclaw_hub");
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white flex items-center gap-2 text-left text-xs cursor-pointer"
+                    >
+                      <Terminal className="w-3.5 h-3.5 text-[#FF4D4F]" /> 🦞 小龙虾运维 & 合规 CLI 项目中心
+                    </button>
+                    <button
+                      onClick={() => {
+                        setSystemMenuOpen(false);
+                        placeMemoWidgetOnDesktop();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white flex items-center gap-2 text-left text-xs cursor-pointer"
+                    >
+                      <StickyNote className="w-3.5 h-3.5 text-[#FF9500]" /> 添加「随心记」组件到桌面
                     </button>
                     <button
                       onClick={() => {
@@ -1666,6 +1707,9 @@ export const DesktopApp: React.FC = () => {
             if (w.widgetType === "ai_card") {
               return <AiCardWidget key={w.id} widget={w} />;
             }
+            if (w.widgetType === "memo") {
+              return <MemoWidget key={w.id} widget={w} />;
+            }
             return null;
           })}
       </main>
@@ -1736,6 +1780,24 @@ export const DesktopApp: React.FC = () => {
           </button>
           <button
             onClick={() => {
+              openModal("picoclaw_hub");
+              setBlankMenu(null);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
+          >
+            <Terminal className="w-3.5 h-3.5 text-[#FF4D4F]" /> 🦞 小龙虾运维 & CLI 项目中心
+          </button>
+          <button
+            onClick={() => {
+              placeMemoWidgetOnDesktop();
+              setBlankMenu(null);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white text-left cursor-pointer"
+          >
+            <StickyNote className="w-3.5 h-3.5 text-[#FF9500]" /> 添加「随心记」小组件
+          </button>
+          <button
+            onClick={() => {
               openModal("dock_manager");
               setBlankMenu(null);
             }}
@@ -1785,6 +1847,7 @@ export const DesktopApp: React.FC = () => {
       {activeModal === "settings" && <SettingsBackupModal />}
       {activeModal === "dock_manager" && <DockManagerModal />}
       {activeModal === "pet_studio" && <PetStudioModal />}
+      {activeModal === "picoclaw_hub" && <PicoClawHubModal />}
 
       {/* Safe macOS Power & Account Action Confirmation Dialog */}
       {powerConfirm && (

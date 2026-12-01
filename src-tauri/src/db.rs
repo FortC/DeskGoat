@@ -2,8 +2,9 @@
 //! Stored cleanly in `%APPDATA%\DeskGoat\deskgoat.db`.
 
 use crate::models::{
-    AiCard, AiPet, AppSettings, BackupSnapshotInfo, CalendarEvent, ClipboardItem, DockItem,
-    FenceItemLink, FullWorkspaceState, LayoutPreset, PetChatMessage, TodoItem, WidgetRecord,
+    AgentActionLog, AiCard, AiPet, AppSettings, BackupSnapshotInfo, CalendarEvent, ClipboardItem,
+    DevProject, DockItem, FenceItemLink, FullWorkspaceState, LayoutPreset, PetChatMessage,
+    QuickMemo, TodoItem, WidgetRecord,
 };
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -166,6 +167,35 @@ impl Database {
                 );
                 CREATE INDEX IF NOT EXISTS idx_pet_chat_pet_time
                     ON pet_chat_messages (pet_id, created_at ASC);
+
+                CREATE TABLE IF NOT EXISTS quick_memos (
+                    id TEXT PRIMARY KEY,
+                    content TEXT NOT NULL,
+                    tags_json TEXT NOT NULL DEFAULT '[]',
+                    pinned INTEGER NOT NULL DEFAULT 0,
+                    color TEXT NOT NULL DEFAULT 'amber',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS dev_projects (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    path TEXT NOT NULL UNIQUE,
+                    cli_tool TEXT NOT NULL DEFAULT 'agy',
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_action_logs (
+                    id TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    detail TEXT NOT NULL DEFAULT '',
+                    undo_json TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'done',
+                    created_at INTEGER NOT NULL
+                );
                 "#,
             )
             .map_err(|e| format!("初始化表结构失败: {e}"))?;
@@ -660,6 +690,8 @@ impl Database {
             card_kv: self.load_all_card_kv(),
             layout_presets: self.load_layout_presets(),
             ai_pets: self.load_ai_pets(),
+            memos: self.load_memos(),
+            dev_projects: self.load_dev_projects(),
         }
     }
 
@@ -752,6 +784,29 @@ impl Database {
                         p.is_builtin as i32,
                         p.created_at
                     ],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        if !data.memos.is_empty() {
+            tx.execute("DELETE FROM quick_memos", []).ok();
+            for m in &data.memos {
+                let tags_json = serde_json::to_string(&m.tags).unwrap_or_else(|_| "[]".to_string());
+                tx.execute(
+                    "INSERT INTO quick_memos (id, content, tags_json, pinned, color, created_at, updated_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                    params![m.id, m.content, tags_json, m.pinned as i32, m.color, m.created_at, m.updated_at],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        if !data.dev_projects.is_empty() {
+            tx.execute("DELETE FROM dev_projects", []).ok();
+            for dp in &data.dev_projects {
+                tx.execute(
+                    "INSERT INTO dev_projects (id, name, path, cli_tool, notes, created_at)
+                     VALUES (?1,?2,?3,?4,?5,?6)",
+                    params![dp.id, dp.name, dp.path, dp.cli_tool, dp.notes, dp.created_at],
                 )
                 .map_err(|e| e.to_string())?;
             }
@@ -1016,6 +1071,196 @@ impl Database {
         self.conn
             .execute("DELETE FROM clipboard_history WHERE pinned = 0", [])
             .map_err(|e| format!("清空剪贴板失败: {e}"))?;
+        Ok(())
+    }
+
+    // ---------- Quick Memos (随心记) ----------
+
+    pub fn load_memos(&self) -> Vec<QuickMemo> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, content, tags_json, pinned, color, created_at, updated_at
+             FROM quick_memos
+             ORDER BY pinned DESC, updated_at DESC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map([], |r| {
+                let tags_str: String = r.get(2)?;
+                let tags: Vec<String> = serde_json::from_str(&tags_str).unwrap_or_default();
+                Ok(QuickMemo {
+                    id: r.get(0)?,
+                    content: r.get(1)?,
+                    tags,
+                    pinned: r.get::<_, i32>(3)? != 0,
+                    color: r.get(4)?,
+                    created_at: r.get(5)?,
+                    updated_at: r.get(6)?,
+                })
+            })
+            .ok();
+        rows.map(|it| it.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn upsert_memo(&self, memo: &QuickMemo) -> Result<(), String> {
+        let tags_json = serde_json::to_string(&memo.tags).unwrap_or_else(|_| "[]".to_string());
+        self.conn
+            .execute(
+                "INSERT INTO quick_memos (id, content, tags_json, pinned, color, created_at, updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7)
+                 ON CONFLICT(id) DO UPDATE SET
+                   content=excluded.content, tags_json=excluded.tags_json,
+                   pinned=excluded.pinned, color=excluded.color, updated_at=excluded.updated_at",
+                params![
+                    memo.id,
+                    memo.content,
+                    tags_json,
+                    memo.pinned as i32,
+                    memo.color,
+                    memo.created_at,
+                    memo.updated_at
+                ],
+            )
+            .map_err(|e| format!("保存随心记失败: {e}"))?;
+        Ok(())
+    }
+
+    pub fn delete_memo(&self, id: &str) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM quick_memos WHERE id = ?1", params![id])
+            .map_err(|e| format!("删除随心记失败: {e}"))?;
+        Ok(())
+    }
+
+    // ---------- Dev Projects (开发项目进度) ----------
+
+    pub fn load_dev_projects(&self) -> Vec<DevProject> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, name, path, cli_tool, notes, created_at
+             FROM dev_projects
+             ORDER BY created_at DESC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(DevProject {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    path: r.get(2)?,
+                    cli_tool: r.get(3)?,
+                    notes: r.get(4)?,
+                    created_at: r.get(5)?,
+                })
+            })
+            .ok();
+        rows.map(|it| it.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn upsert_dev_project(&self, project: &DevProject) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO dev_projects (id, name, path, cli_tool, notes, created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6)
+                 ON CONFLICT(path) DO UPDATE SET
+                   name=excluded.name, cli_tool=excluded.cli_tool, notes=excluded.notes",
+                params![
+                    project.id,
+                    project.name,
+                    project.path,
+                    project.cli_tool,
+                    project.notes,
+                    project.created_at
+                ],
+            )
+            .map_err(|e| format!("保存开发项目失败: {e}"))?;
+        Ok(())
+    }
+
+    pub fn delete_dev_project(&self, id: &str) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM dev_projects WHERE id = ?1", params![id])
+            .map_err(|e| format!("删除开发项目失败: {e}"))?;
+        Ok(())
+    }
+
+    // ---------- PicoClaw Agent Action Audit & Undo Logs ----------
+
+    pub fn insert_agent_log(
+        &self,
+        id: &str,
+        kind: &str,
+        summary: &str,
+        detail: &str,
+        undo_json: &str,
+    ) -> Result<(), String> {
+        let now = Utc::now().timestamp();
+        self.conn
+            .execute(
+                "INSERT INTO agent_action_logs (id, kind, summary, detail, undo_json, status, created_at)
+                 VALUES (?1,?2,?3,?4,?5,'done',?6)",
+                params![id, kind, summary, detail, undo_json, now],
+            )
+            .map_err(|e| format!("记录运维日志失败: {e}"))?;
+        // Cap log table at 60 recent entries
+        let _ = self.conn.execute(
+            "DELETE FROM agent_action_logs WHERE id NOT IN (
+                SELECT id FROM agent_action_logs ORDER BY created_at DESC LIMIT 60
+            )",
+            [],
+        );
+        Ok(())
+    }
+
+    pub fn load_agent_logs(&self, limit: usize) -> Vec<AgentActionLog> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, kind, summary, detail, undo_json, status, created_at
+             FROM agent_action_logs
+             ORDER BY created_at DESC
+             LIMIT ?1",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map(params![limit as i64], |r| {
+                let undo_json: String = r.get(4)?;
+                let status: String = r.get(5)?;
+                Ok(AgentActionLog {
+                    id: r.get(0)?,
+                    kind: r.get(1)?,
+                    summary: r.get(2)?,
+                    detail: r.get(3)?,
+                    can_undo: !undo_json.trim().is_empty() && status == "done",
+                    status,
+                    created_at: r.get(6)?,
+                })
+            })
+            .ok();
+        rows.map(|it| it.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn get_agent_log_undo_json(&self, id: &str) -> Option<String> {
+        self.conn
+            .query_row(
+                "SELECT undo_json FROM agent_action_logs WHERE id = ?1 AND status = 'done'",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap_or(None)
+            .filter(|s: &String| !s.trim().is_empty())
+    }
+
+    pub fn mark_agent_log_status(&self, id: &str, status: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "UPDATE agent_action_logs SET status = ?1 WHERE id = ?2",
+                params![status, id],
+            )
+            .map_err(|e| format!("更新日志状态失败: {e}"))?;
         Ok(())
     }
 

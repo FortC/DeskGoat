@@ -208,6 +208,46 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["target"]
             }
+        },
+        {
+            "name": "deskgoat_list_memos",
+            "description": "获取 DeskGoat 随心记（Quick Memo）全部灵感与笔记条目。",
+            "inputSchema": { "type": "object", "properties": {}, "required": [] }
+        },
+        {
+            "name": "deskgoat_add_memo",
+            "description": "向 DeskGoat 随心记写入一条新笔记（自动解析 #标签，支持置顶）。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "content": { "type": "string", "description": "随心记正文，可包含 #项目 #运维 等标签" },
+                    "pinned": { "type": "boolean", "description": "是否置顶（默认 false）" },
+                    "color": { "type": "string", "enum": ["amber", "sky", "emerald", "rose", "violet"] }
+                },
+                "required": ["content"]
+            }
+        },
+        {
+            "name": "deskgoat_list_projects",
+            "description": "列出在 DeskGoat 中登记的开发项目列表。",
+            "inputSchema": { "type": "object", "properties": {}, "required": [] }
+        },
+        {
+            "name": "deskgoat_project_progress",
+            "description": "零配额巡检所有已登记开发项目的 Git 分支、未提交文件数、领先/落后提交数、技术栈与最近 5 条提交进度。",
+            "inputSchema": { "type": "object", "properties": {}, "required": [] }
+        },
+        {
+            "name": "deskgoat_run_ops",
+            "description": "通过小龙虾 PicoClaw 引擎执行白名单安全运维巡检（disk_usage 磁盘空间 / port_scan 常见开发端口 / git_status / git_log / clean_temp 过期缓存清理）。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "op": { "type": "string", "enum": ["disk_usage", "port_scan", "git_status", "git_log", "clean_temp"] },
+                    "projectPath": { "type": "string", "description": "可选，当 op 为 git_status 或 git_log 时传入项目目录路径" }
+                },
+                "required": ["op"]
+            }
         }
     ])
 }
@@ -218,7 +258,9 @@ fn resource_definitions() -> Value {
         { "uri": "deskgoat://windows", "name": "Running Windows", "mimeType": "application/json", "description": "Currently open Windows application windows" },
         { "uri": "deskgoat://alerts", "name": "IM Unread Alerts", "mimeType": "application/json", "description": "Live unread notifications from WeChat, Epoint, QQ, WXWork, Feishu, DingTalk, etc." },
         { "uri": "deskgoat://todos", "name": "Desktop Todos", "mimeType": "application/json", "description": "DeskGoat desktop todo items" },
-        { "uri": "deskgoat://pets", "name": "AI Desktop Pets", "mimeType": "application/json", "description": "Active and custom AI desktop pets" }
+        { "uri": "deskgoat://pets", "name": "AI Desktop Pets", "mimeType": "application/json", "description": "Active and custom AI desktop pets" },
+        { "uri": "deskgoat://memos", "name": "Quick Memos", "mimeType": "application/json", "description": "DeskGoat Quick Memo notes and tags" },
+        { "uri": "deskgoat://projects", "name": "Dev Projects Progress", "mimeType": "application/json", "description": "Live Git branch, dirty file count, and recent commit progress for registered dev projects" }
     ])
 }
 
@@ -252,6 +294,11 @@ fn dispatch_tool(name: &str, args: &Value) -> Result<Value, String> {
         "deskgoat_pet_speak" => call_live_bridge("pets.speak", args.clone()),
         "deskgoat_create_pet" => call_live_bridge("pets.create_svg", args.clone()),
         "deskgoat_dock_pin" => call_live_bridge("dock.pin", args.clone()),
+        "deskgoat_list_memos" => call_live_bridge("memos.list", json!({})),
+        "deskgoat_add_memo" => call_live_bridge("memos.add", args.clone()),
+        "deskgoat_list_projects" => call_live_bridge("projects.list", json!({})),
+        "deskgoat_project_progress" => call_live_bridge("projects.status", json!({})),
+        "deskgoat_run_ops" => call_live_bridge("ops.run", args.clone()),
         _ => Err(format!("Unknown DeskGoat MCP tool: {name}")),
     }
 }
@@ -327,6 +374,8 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
                 "deskgoat://alerts" => Some("alerts.list"),
                 "deskgoat://todos" => Some("todos.list"),
                 "deskgoat://pets" => Some("pets.list"),
+                "deskgoat://memos" => Some("memos.list"),
+                "deskgoat://projects" => Some("projects.status"),
                 _ => None,
             };
             match bridge_method {
@@ -412,10 +461,12 @@ mod tests {
         }))
         .expect("tools response");
         let list = tools["result"]["tools"].as_array().expect("tools array");
-        assert!(list.len() >= 18);
+        assert!(list.len() >= 25);
         assert!(list.iter().any(|t| t["name"] == "deskgoat_create_pet"));
         assert!(list.iter().any(|t| t["name"] == "deskgoat_list_unread_alerts"));
         assert!(list.iter().any(|t| t["name"] == "deskgoat_focus_window"));
+        assert!(list.iter().any(|t| t["name"] == "deskgoat_add_memo"));
+        assert!(list.iter().any(|t| t["name"] == "deskgoat_project_progress"));
 
         let res = handle_mcp_request(&json!({
             "jsonrpc": "2.0",
@@ -423,6 +474,6 @@ mod tests {
             "method": "resources/list"
         }))
         .expect("resources response");
-        assert_eq!(res["result"]["resources"].as_array().unwrap().len(), 5);
+        assert_eq!(res["result"]["resources"].as_array().unwrap().len(), 7);
     }
 }

@@ -50,6 +50,9 @@ export interface AppSettings {
   petY?: number;
   petScale?: number;
   dockScale?: number;
+  lowSpecMode?: boolean;
+  dockMaxRunning?: number;
+  picoclawPath?: string;
   updateChannel?: "stable" | "beta" | string;
   autoCheckUpdates?: boolean;
   wallpaper: WallpaperConfig;
@@ -75,7 +78,8 @@ export type WidgetType =
   | "folder_portal"
   | "todo"
   | "calendar"
-  | "ai_card";
+  | "ai_card"
+  | "memo";
 
 export interface WidgetRecord {
   id: string;
@@ -226,6 +230,8 @@ export interface FullWorkspaceState {
   cardKv: Record<string, Record<string, any>>;
   layoutPresets?: LayoutPreset[];
   aiPets?: AiPet[];
+  memos?: QuickMemo[];
+  devProjects?: DevProject[];
 }
 
 export interface BackupSnapshotInfo {
@@ -387,4 +393,89 @@ export interface PetChatRequest {
   message: string;
   liveContext: string;
   providerOverride?: AiProviderConfig | null;
+}
+
+export interface QuickMemo {
+  id: string;
+  content: string;
+  tags: string[];
+  pinned: boolean;
+  color: "amber" | "sky" | "emerald" | "rose" | "violet" | string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DevProject {
+  id: string;
+  name: string;
+  path: string;
+  cliTool: "agy" | "picoclaw" | "claude" | "codex" | "gemini" | string;
+  notes: string;
+  createdAt: number;
+}
+
+export interface DevProjectStatus {
+  id: string;
+  name: string;
+  path: string;
+  cliTool: string;
+  exists: boolean;
+  isGit: boolean;
+  branch: string;
+  dirtyCount: number;
+  ahead: number;
+  behind: number;
+  lastCommit: string;
+  lastCommitTime: string;
+  techStack: string[];
+  versionHint: string;
+  recentCommits: string[];
+}
+
+export interface OrganizePlanItem {
+  fileName: string;
+  fromPath: string;
+  toPath: string;
+  category: string;
+  sizeBytes: number;
+}
+
+export interface OrganizePreview {
+  targetDir: string;
+  strategy: string;
+  totalFiles: number;
+  totalBytes: number;
+  items: OrganizePlanItem[];
+  summaryByCategory: Record<string, number>;
+}
+
+export interface AgentActionLog {
+  id: string;
+  kind: string;
+  summary: string;
+  detail: string;
+  canUndo: boolean;
+  status: string;
+  createdAt: number;
+}
+
+export interface ExternalCliToolInfo {
+  id: string;
+  name: string;
+  installed: boolean;
+  path: string;
+  version: string;
+  complianceNote: string;
+  mcpSupported: boolean;
+  mcpRegisterCmd: string;
+}
+
+export interface ExternalCliRunResult {
+  toolId: string;
+  commandPreview: string;
+  cwd: string;
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  elapsedMs: number;
 }

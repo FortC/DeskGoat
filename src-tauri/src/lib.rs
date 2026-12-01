@@ -1,6 +1,7 @@
 mod ai_client;
 mod classifier;
 mod cli;
+mod cli_agents;
 mod clipboard;
 mod commands;
 mod db;
@@ -12,6 +13,7 @@ mod mcp_server;
 mod media_protocol;
 mod models;
 mod monitor;
+mod picoclaw_agent;
 mod search;
 mod state;
 mod tray_bridge;
@@ -243,6 +245,11 @@ pub fn run() {
                                 app_handle.clone(),
                                 "open_pet_chat".to_string(),
                             );
+                        } else if shortcut.key == Code::KeyM {
+                            commands::trigger_desktop_action(
+                                app_handle.clone(),
+                                "open_quick_memo".to_string(),
+                            );
                         } else {
                             commands::toggle_search_window_sync(app_handle.clone());
                         }
@@ -336,6 +343,22 @@ pub fn run() {
             commands::get_update_cohort,
             commands::check_for_updates,
             commands::download_and_apply_update,
+            commands::list_memos,
+            commands::upsert_memo,
+            commands::delete_memo,
+            commands::list_dev_projects,
+            commands::upsert_dev_project,
+            commands::delete_dev_project,
+            commands::inspect_dev_projects,
+            commands::preview_organize_folder,
+            commands::apply_organize_folder,
+            commands::undo_agent_action,
+            commands::run_project_ops,
+            commands::list_agent_logs,
+            commands::detect_external_cli_tools,
+            commands::run_external_cli_prompt,
+            commands::launch_external_cli_terminal,
+            commands::register_deskgoat_mcp_in_agy,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -415,6 +438,7 @@ pub fn run() {
             let _ = app.global_shortcut().register("Alt+V");
             let _ = app.global_shortcut().register("Alt+Shift+W");
             let _ = app.global_shortcut().register("Alt+P");
+            let _ = app.global_shortcut().register("Alt+M");
 
             // 6. Setup System Tray
             let _ = setup_tray(app);

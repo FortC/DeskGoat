@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { CalendarDays, CheckCircle2, FolderOpen, LayoutGrid, Plus, X } from "lucide-react";
+import { CalendarDays, CheckCircle2, FolderOpen, LayoutGrid, Plus, StickyNote, X } from "lucide-react";
 import { useDeskStore } from "../../store/useDeskStore";
 import { api, isTauri } from "../../lib/tauri";
 
@@ -58,21 +58,21 @@ export const CreateBoxModal: React.FC = () => {
     openModal(null);
   };
 
-  const addBuiltinWidget = async (type: "todo" | "calendar") => {
+  const addBuiltinWidget = async (type: "todo" | "calendar" | "memo") => {
     const offset = (widgets.length % 5) * 24;
     await addWidget({
       id: `w-${type}-${crypto.randomUUID().slice(0, 6)}`,
       widgetType: type,
-      title: type === "todo" ? "提醒与待办" : "日历与日程",
+      title: type === "todo" ? "提醒与待办" : type === "memo" ? "随心记" : "日历与日程",
       x: 520 + offset,
       y: 72 + offset,
       w: 342,
-      h: type === "todo" ? 336 : 360,
+      h: type === "todo" ? 336 : type === "memo" ? 310 : 360,
       zIndex: 25,
       collapsed: false,
       locked: false,
       visible: true,
-      config: { accent: type === "todo" ? "#34C759" : "#FF3B30" },
+      config: { accent: type === "todo" ? "#34C759" : type === "memo" ? "#FF9500" : "#FF3B30" },
     });
     openModal(null);
   };
@@ -198,22 +198,30 @@ export const CreateBoxModal: React.FC = () => {
 
           <div className="pt-3.5 border-t border-[var(--dg-divider)]">
             <div className="text-[11px] text-[var(--dg-fg-muted)] mb-2">或者添加内置原生桌面组件</div>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => addBuiltinWidget("todo")}
-                className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-xs font-semibold cursor-pointer"
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-xs font-semibold cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4 text-[#34C759]" />
-                待办已办组件
+                待办已办
+              </button>
+              <button
+                type="button"
+                onClick={() => addBuiltinWidget("memo")}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-xs font-semibold cursor-pointer"
+              >
+                <StickyNote className="w-4 h-4 text-[#FF9500]" />
+                随心记
               </button>
               <button
                 type="button"
                 onClick={() => addBuiltinWidget("calendar")}
-                className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-xs font-semibold cursor-pointer"
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-xs font-semibold cursor-pointer"
               >
                 <CalendarDays className="w-4 h-4 text-[#FF3B30]" />
-                农历日历组件
+                农历日历
               </button>
             </div>
           </div>

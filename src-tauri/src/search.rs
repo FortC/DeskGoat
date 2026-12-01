@@ -246,6 +246,46 @@ impl SearchEngine {
             }
         }
 
+        // 1.2 Instant Quick Memo shortcut: "memo 明天发布灰度 #运维" or "随心记 灵感"
+        if let Some(rest) = q
+            .strip_prefix("memo ")
+            .or_else(|| q.strip_prefix("MEMO "))
+            .or_else(|| q.strip_prefix("随心记 "))
+            .or_else(|| q.strip_prefix("记 "))
+        {
+            let body = rest.trim();
+            if !body.is_empty() {
+                results.push(SearchResultItem {
+                    id: "quick:create_memo".to_string(),
+                    title: format!("写入随心记：{}", body),
+                    subtitle: "按 Enter 立即保存至 DeskGoat 随心记（支持 #标签 自动归类）".to_string(),
+                    kind: "create_memo".to_string(),
+                    target: body.to_string(),
+                    icon_url: None,
+                    score: 9_998,
+                });
+            }
+        }
+
+        // 1.3 PicoClaw Ops & Dev Project Hub shortcut
+        if q_lower == "ops"
+            || q_lower == "pico"
+            || q_lower == "picoclaw"
+            || q == "小龙虾"
+            || q == "项目进度"
+        {
+            results.push(SearchResultItem {
+                id: "sys:picoclaw_hub".to_string(),
+                title: "🦞 打开小龙虾 PicoClaw 运维与合规 CLI 项目中心".to_string(),
+                subtitle: "巡检 Git 项目进度、安全整理日常文件、调用官方 Antigravity (agy) CLI"
+                    .to_string(),
+                kind: "action".to_string(),
+                target: "open_picoclaw_hub".to_string(),
+                icon_url: None,
+                score: 9_990,
+            });
+        }
+
         // 2. Instant Math Calculator (either prefixed with '=' or pure math expression)
         let calc_expr = q.strip_prefix('=').map(|s| s.trim()).unwrap_or(q);
         if looks_like_math(calc_expr) {

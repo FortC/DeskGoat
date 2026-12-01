@@ -1,13 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  CheckSquare,
   Copy,
   EyeOff,
+  FolderKanban,
+  GitBranch,
+  HardDrive,
   Heart,
+  Loader2,
   MessageCircle,
+  Pin,
+  Plus,
   Send,
   Settings,
   Sparkles,
+  StickyNote,
+  Terminal,
   Trash2,
   Wand2,
   X,
@@ -16,7 +25,7 @@ import {
 import { useDeskStore } from "../../store/useDeskStore";
 import { BUILTIN_AI_PETS } from "../../lib/petPresets";
 import { api, isTauri } from "../../lib/tauri";
-import type { PetChatMessage } from "../../types";
+import type { DevProjectStatus, PetChatMessage } from "../../types";
 
 interface ParsedAction {
   type: string;
@@ -33,7 +42,17 @@ function parsePetActions(raw: string): { cleanText: string; actions: ParsedActio
       const a = (arg || "").trim();
       let label = type;
       if (type === "ADD_TODO") label = `添加待办：${a}`;
-      else if (type === "SET_THEME")
+      else if (type === "ADD_MEMO") label = `写入随心记：${a.slice(0, 26)}`;
+      else if (type === "PROJECT_STATUS") label = "巡检开发项目进度";
+      else if (type === "ORGANIZE_DOWNLOADS") label = "打开小龙虾文件整理预览";
+      else if (type === "RUN_OPS") {
+        const ops: Record<string, string> = {
+          disk_usage: "巡检磁盘空间",
+          port_scan: "扫描开发端口",
+          clean_temp: "清理过期缓存",
+        };
+        label = ops[a] || `执行运维：${a}`;
+      } else if (type === "SET_THEME")
         label = a === "macos-dark" ? "切换深空灰外观" : "切换浅色毛玻璃";
       else if (type === "SET_VOLUME") label = `设置音量 ${a}%`;
       else if (type === "ORGANIZE_DESKTOP") label = "一键整理桌面";
@@ -62,13 +81,19 @@ export const DesktopPetWidget: React.FC = () => {
   const settings = useDeskStore((s) => s.settings);
   const aiPets = useDeskStore((s) => s.aiPets);
   const todos = useDeskStore((s) => s.todos);
+  const memos = useDeskStore((s) => s.memos);
   const telemetry = useDeskStore((s) => s.telemetry);
   const mediaPaused = useDeskStore((s) => s.mediaPaused);
   const petChatOpen = useDeskStore((s) => s.petChatOpen);
+  const petChatTab = useDeskStore((s) => s.petChatTab);
 
   const setPetChatOpen = useDeskStore((s) => s.setPetChatOpen);
   const updateSettings = useDeskStore((s) => s.updateSettings);
   const addTodo = useDeskStore((s) => s.addTodo);
+  const addMemo = useDeskStore((s) => s.addMemo);
+  const updateMemo = useDeskStore((s) => s.updateMemo);
+  const deleteMemo = useDeskStore((s) => s.deleteMemo);
+  const placeMemoWidgetOnDesktop = useDeskStore((s) => s.placeMemoWidgetOnDesktop);
   const autoOrganizeDesktop = useDeskStore((s) => s.autoOrganizeDesktop);
   const openModal = useDeskStore((s) => s.openModal);
   const showToast = useDeskStore((s) => s.showToast);
@@ -128,6 +153,10 @@ export const DesktopPetWidget: React.FC = () => {
   const [needAiHint, setNeedAiHint] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [executedKeys, setExecutedKeys] = useState<Record<string, boolean>>({});
+  const [memoDraft, setMemoDraft] = useState("");
+  const [opsResult, setOpsResult] = useState<string>("");
+  const [opsBusy, setOpsBusy] = useState(false);
+  const [projectStatuses, setProjectStatuses] = useState<DevProjectStatus[]>([]);
 
   const dragRef = useRef<{
     startX: number;
@@ -153,7 +182,7 @@ export const DesktopPetWidget: React.FC = () => {
     if (text) showBubble(text);
   };
 
-  // Load persisted messages when switching pets or opening chat
+  // Load persisted messages & project statuses when opening drawer
   useEffect(() => {
     if (!petChatOpen) return;
     if (isTauri()) {
@@ -161,9 +190,12 @@ export const DesktopPetWidget: React.FC = () => {
         .listPetMessages(activePet.id)
         .then((list) => setMessages(list))
         .catch(() => {});
+      if (petChatTab === "ops") {
+        api.inspectDevProjects().then(setProjectStatuses).catch(() => {});
+      }
     }
     setTimeout(() => inputRef.current?.focus(), 60);
-  }, [petChatOpen, activePet.id]);
+  }, [petChatOpen, activePet.id, petChatTab]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -217,6 +249,35 @@ export const DesktopPetWidget: React.FC = () => {
       if (act.type === "ADD_TODO" && act.arg) {
         await addTodo(act.arg, "medium", null, "桌宠");
         showToast(`桌宠已帮你添加待办：${act.arg}`);
+      } else if (act.type === "ADD_MEMO" && act.arg) {
+        await addMemo(act.arg, "amber");
+      } else if (act.type === "PROJECT_STATUS") {
+        setPetChatOpen(true, "ops");
+        if (isTauri()) {
+          const st = await api.inspectDevProjects();
+          setProjectStatuses(st);
+          setOpsResult(
+            st.length === 0
+              ? "尚未登记开发项目，点击「完整控制台」添加项目目录即可巡检进度。"
+              : st
+                  .map(
+                    (p) =>
+                      `• ${p.name} [${p.branch}] ${
+                        p.dirtyCount > 0 ? `${p.dirtyCount} 处未提交` : "干净"
+                      } · ${p.lastCommit || "无提交"}`
+                  )
+                  .join("\n")
+          );
+        }
+      } else if (act.type === "ORGANIZE_DOWNLOADS") {
+        openModal("picoclaw_hub");
+      } else if (act.type === "RUN_OPS" && act.arg) {
+        if (isTauri()) {
+          const log = await api.runProjectOps(act.arg);
+          setOpsResult(`${log.summary}\n${log.detail}`);
+          setPetChatOpen(true, "ops");
+          showToast(`${log.summary} 完成`);
+        }
       } else if (act.type === "SET_THEME") {
         const nextTheme = act.arg === "macos-dark" ? "macos-dark" : "macos-light";
         await updateSettings({ themeStyle: nextTheme });
@@ -261,6 +322,43 @@ export const DesktopPetWidget: React.FC = () => {
           : "当前负载略高，需要帮你打开任务管理器排查吗？[[ACTION:OPEN_PANEL:taskmgr]]";
       return {
         reply: `当前 CPU 占用 ${Math.round(telemetry.cpuUsage)}%，内存 ${telemetry.memoryUsedGb.toFixed(1)}/${telemetry.memoryTotalGb.toFixed(0)} GB（${Math.round(telemetry.memoryPercent)}%）${bat}，DeskGoat 主内核仅 ${telemetry.appMemoryMb.toFixed(1)} MB。${verdict}`,
+        suggestAiConfig: false,
+      };
+    }
+
+    const memoMatch = q.match(/(?:帮我)?(?:随心记|记一下|记录灵感|备忘)[：:\s]*(.+)/);
+    if (memoMatch && memoMatch[1]?.trim()) {
+      const content = memoMatch[1].trim();
+      return {
+        reply: `咔嚓~ 已为你整理好这条随心记，点下方一键落库（支持 #标签 自动分类）！[[ACTION:ADD_MEMO:${content}]]`,
+        suggestAiConfig: false,
+      };
+    }
+
+    if (q.includes("项目进度") || q.includes("开发进度") || low.includes("git")) {
+      return {
+        reply: "好咧！小龙虾马上帮你零配额巡检所有已登记项目的 Git 分支与最近提交进度！[[ACTION:PROJECT_STATUS]]",
+        suggestAiConfig: false,
+      };
+    }
+
+    if (q.includes("整理下载") || q.includes("整理文件")) {
+      return {
+        reply: "小龙虾已就绪！点击下方打开「文件自动整理预览」（先预览再归类，随时可一键撤销还原）。[[ACTION:ORGANIZE_DOWNLOADS]]",
+        suggestAiConfig: false,
+      };
+    }
+
+    if (q.includes("磁盘") || q.includes("硬盘空间")) {
+      return {
+        reply: "马上巡检本机各磁盘分区空间占用情况！[[ACTION:RUN_OPS:disk_usage]]",
+        suggestAiConfig: false,
+      };
+    }
+
+    if (q.includes("端口")) {
+      return {
+        reply: "这就扫描常见本地开发端口（3000/5173/1420/8080 等）占用状态！[[ACTION:RUN_OPS:port_scan]]",
         suggestAiConfig: false,
       };
     }
@@ -619,6 +717,246 @@ export const DesktopPetWidget: React.FC = () => {
             </div>
           </div>
 
+          {/* 3-Mode Integrated Switcher: AI Chat | PicoClaw Ops | Quick Memo */}
+          <div className="shrink-0 px-3 py-1.5 border-b border-[var(--dg-divider)] bg-[var(--dg-input-bg)]/50 flex items-center gap-1">
+            {(
+              [
+                ["chat", "💬 AI 对话"],
+                ["ops", "🦞 小龙虾运维"],
+                ["memo", `📝 随心记 (${memos.length})`],
+              ] as const
+            ).map(([t, label]) => (
+              <button
+                key={t}
+                data-testid={`pet-tab-${t}`}
+                onClick={() => setPetChatOpen(true, t)}
+                className={`flex-1 py-1 rounded-lg text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                  petChatTab === t
+                    ? "bg-[var(--dg-active-pill-bg)] text-[var(--dg-active-pill-fg)] shadow-xs"
+                    : "text-[var(--dg-fg-sec)] hover:bg-[var(--dg-hover)]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {petChatTab === "ops" ? (
+            <div className="flex-1 overflow-y-auto dg-scroll p-3 flex flex-col gap-2.5 text-[11.5px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[12px]">🦞 小龙虾 PicoClaw 快捷运维</span>
+                <button
+                  onClick={() => openModal("picoclaw_hub")}
+                  className="px-2 py-1 rounded-lg bg-[#FF4D4F]/12 hover:bg-[#FF4D4F] text-[#FF4D4F] hover:text-white text-[10px] font-semibold transition-colors cursor-pointer"
+                >
+                  打开完整控制台
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  disabled={opsBusy}
+                  onClick={async () => {
+                    setOpsBusy(true);
+                    try {
+                      const st = await api.inspectDevProjects();
+                      setProjectStatuses(st);
+                      setOpsResult(
+                        st.length === 0
+                          ? "暂未登记项目，点右上角「打开完整控制台」添加项目目录即可实时追踪 Git 进度。"
+                          : st
+                              .map(
+                                (p) =>
+                                  `• ${p.name} [${p.branch}] ${
+                                    p.dirtyCount > 0 ? `${p.dirtyCount}未提交` : "干净"
+                                  }\n  ${p.lastCommit || ""}`
+                              )
+                              .join("\n")
+                      );
+                    } finally {
+                      setOpsBusy(false);
+                    }
+                  }}
+                  className="p-2 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-left flex items-center gap-2 cursor-pointer"
+                >
+                  <GitBranch className="w-3.5 h-3.5 text-[var(--dg-accent)] shrink-0" />
+                  <span className="font-semibold text-[11px]">巡检项目进度</span>
+                </button>
+                <button
+                  onClick={() => openModal("picoclaw_hub")}
+                  className="p-2 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-left flex items-center gap-2 cursor-pointer"
+                >
+                  <FolderKanban className="w-3.5 h-3.5 text-[#FF4D4F] shrink-0" />
+                  <span className="font-semibold text-[11px]">整理日常文件</span>
+                </button>
+                <button
+                  disabled={opsBusy}
+                  onClick={async () => {
+                    setOpsBusy(true);
+                    try {
+                      const log = await api.runProjectOps("disk_usage");
+                      setOpsResult(`${log.summary}\n${log.detail}`);
+                    } finally {
+                      setOpsBusy(false);
+                    }
+                  }}
+                  className="p-2 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-left flex items-center gap-2 cursor-pointer"
+                >
+                  <HardDrive className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                  <span className="font-semibold text-[11px]">磁盘空间巡检</span>
+                </button>
+                <button
+                  disabled={opsBusy}
+                  onClick={async () => {
+                    setOpsBusy(true);
+                    try {
+                      const log = await api.runProjectOps("port_scan");
+                      setOpsResult(`${log.summary}\n${log.detail}`);
+                    } finally {
+                      setOpsBusy(false);
+                    }
+                  }}
+                  className="p-2 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-left flex items-center gap-2 cursor-pointer"
+                >
+                  <Terminal className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                  <span className="font-semibold text-[11px]">扫描开发端口</span>
+                </button>
+              </div>
+
+              {opsBusy && (
+                <div className="flex items-center gap-1.5 text-[11px] text-[var(--dg-fg-muted)] px-1">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> 小龙虾正在执行安全巡检...
+                </div>
+              )}
+
+              {projectStatuses.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <div className="text-[10px] font-semibold text-[var(--dg-fg-muted)]">
+                    已登记项目 ({projectStatuses.length}) · 点击用 agy 终端打开
+                  </div>
+                  {projectStatuses.slice(0, 4).map((ps) => (
+                    <button
+                      key={ps.id}
+                      onClick={() =>
+                        api
+                          .launchExternalCliTerminal(ps.cliTool || "agy", ps.path)
+                          .then(showToast)
+                          .catch((e) => showToast(String(e)))
+                      }
+                      className="px-2.5 py-1.5 rounded-xl bg-[var(--dg-subtle)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-[11px] truncate">{ps.name}</div>
+                        <div className="text-[9.5px] text-[var(--dg-fg-muted)] truncate">
+                          {ps.branch} · {ps.dirtyCount > 0 ? `${ps.dirtyCount} 处待提交` : "干净"}
+                        </div>
+                      </div>
+                      <Terminal className="w-3.5 h-3.5 text-[var(--dg-accent)] shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {opsResult && (
+                <pre className="rounded-xl bg-[var(--dg-input-bg)] border border-[var(--dg-divider)] p-2.5 text-[10.5px] font-mono whitespace-pre-wrap break-words text-[var(--dg-fg-sec)] max-h-40 overflow-y-auto dg-scroll">
+                  {opsResult}
+                </pre>
+              )}
+            </div>
+          ) : petChatTab === "memo" ? (
+            <div className="flex-1 flex flex-col min-h-0 p-3 gap-2 text-[11.5px]">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[12px] flex items-center gap-1.5">
+                  <StickyNote className="w-3.5 h-3.5 text-[#FF9500]" />
+                  随心记 (Alt+M)
+                </span>
+                <button
+                  onClick={() => placeMemoWidgetOnDesktop()}
+                  className="px-2 py-0.5 rounded-lg bg-[#FF9500]/15 hover:bg-[#FF9500] text-[#FF9500] hover:text-white text-[10px] font-semibold transition-colors cursor-pointer"
+                >
+                  贴到桌面
+                </button>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!memoDraft.trim()) return;
+                  await addMemo(memoDraft, "amber");
+                  setMemoDraft("");
+                }}
+                className="flex gap-1.5 shrink-0"
+              >
+                <input
+                  value={memoDraft}
+                  onChange={(e) => setMemoDraft(e.target.value)}
+                  placeholder="闪念灵感、命令或会议要点… 支持 #标签"
+                  className="flex-1 px-2.5 py-1.5 rounded-xl bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] text-[11.5px] outline-none focus:border-[var(--dg-accent)]"
+                />
+                <button
+                  type="submit"
+                  disabled={!memoDraft.trim()}
+                  className="px-2.5 py-1.5 rounded-xl bg-[#FF9500] text-white font-semibold disabled:opacity-40 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </form>
+              <div className="flex-1 overflow-y-auto dg-scroll flex flex-col gap-1.5 pr-0.5">
+                {memos.length === 0 ? (
+                  <div className="my-auto text-center text-[11px] text-[var(--dg-fg-muted)] py-6">
+                    还没有随心记，随时按 Alt+M 记下一闪而过的想法~
+                  </div>
+                ) : (
+                  memos.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-xl bg-[var(--dg-subtle)] border border-[var(--dg-divider)] px-2.5 py-2 flex flex-col gap-1"
+                    >
+                      <div className="text-[11.5px] whitespace-pre-wrap break-words leading-snug">
+                        {m.content}
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="flex gap-1 flex-wrap">
+                          {(m.tags || []).map((tg) => (
+                            <span
+                              key={tg}
+                              className="text-[9.5px] px-1.5 rounded bg-[var(--dg-input-bg)] text-[var(--dg-fg-sec)]"
+                            >
+                              #{tg}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            title="置顶"
+                            onClick={() => updateMemo(m.id, { pinned: !m.pinned })}
+                            className={`p-1 rounded hover:bg-[var(--dg-hover)] cursor-pointer ${
+                              m.pinned ? "text-amber-500" : "text-[var(--dg-fg-muted)]"
+                            }`}
+                          >
+                            <Pin className="w-3 h-3" />
+                          </button>
+                          <button
+                            title="转为桌面待办"
+                            onClick={() => addTodo(m.content.replace(/#\S+/g, "").trim() || m.content, "medium", null, "随心记")}
+                            className="p-1 rounded hover:bg-[var(--dg-hover)] text-[var(--dg-fg-muted)] hover:text-emerald-500 cursor-pointer"
+                          >
+                            <CheckSquare className="w-3 h-3" />
+                          </button>
+                          <button
+                            title="删除"
+                            onClick={() => deleteMemo(m.id)}
+                            className="p-1 rounded hover:bg-rose-500/15 text-[var(--dg-fg-muted)] hover:text-rose-500 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : (
+          <>
           {/* Message Stream */}
           <div className="flex-1 overflow-y-auto dg-scroll p-3 flex flex-col gap-2.5 text-[12px]">
             {messages.length === 0 && !streaming && (
@@ -767,6 +1105,8 @@ export const DesktopPetWidget: React.FC = () => {
               <Send className="w-3.5 h-3.5" />
             </button>
           </form>
+          </>
+          )}
         </div>
       )}
     </>

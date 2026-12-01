@@ -124,6 +124,29 @@ export const SpotlightApp: React.FC = () => {
       return;
     }
 
+    if (item.kind === "create_memo") {
+      const now = Math.floor(Date.now() / 1000);
+      const tags = Array.from(
+        new Set(
+          item.target
+            .split(/\s+/)
+            .filter((w) => w.startsWith("#") && w.length > 1)
+            .map((w) => w.slice(1).trim())
+        )
+      );
+      await api.upsertMemo({
+        id: crypto.randomUUID(),
+        content: item.target,
+        tags,
+        pinned: false,
+        color: "amber",
+        createdAt: now,
+        updatedAt: now,
+      });
+      await api.hideSearchWindow();
+      return;
+    }
+
     if (item.kind === "action") {
       await api.triggerDesktopAction(item.target);
       await api.hideSearchWindow();

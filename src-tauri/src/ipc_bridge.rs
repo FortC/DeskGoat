@@ -295,7 +295,7 @@ fn dispatch_method(app: &AppHandle, method: &str, params: &Value) -> Result<Valu
 
         "alerts.list" => {
             let mut wins = win32_desktop::list_running_windows();
-            let alerts = im_notify::enrich_windows_and_collect_alerts(&mut wins);
+            let (alerts, _) = im_notify::enrich_windows_and_collect_alerts(&mut wins);
             serde_json::to_value(alerts).map_err(|e| e.to_string())
         }
 
@@ -317,10 +317,6 @@ fn dispatch_method(app: &AppHandle, method: &str, params: &Value) -> Result<Valu
             let count = params.get("count").and_then(|v| v.as_u64()).unwrap_or(3) as u32;
             im_notify::trigger_demo_unread(app_name, app_key, "", 0, count);
             let alerts = im_notify::current_unread_alerts();
-            let _ = app.emit("im-unread-updated", &alerts);
-            if let Some(first) = alerts.first() {
-                let _ = app.emit("im-new-message", first);
-            }
             serde_json::to_value(alerts).map_err(|e| e.to_string())
         }
 
@@ -688,6 +684,138 @@ fn dispatch_method(app: &AppHandle, method: &str, params: &Value) -> Result<Valu
                 .to_string();
             let _ = app.emit("toast-message", &msg);
             Ok(json!({ "shown": true }))
+        }
+
+        "memos.list" => {
+            let memos = state.db.lock().load_memos();
+            serde_json::to_value(memos).map_err(|e| e.to_string())
+        }
+
+        "memos.add" => {
+            let content = params
+                .get("content")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if content.is_empty() {
+                return Err("随心记内容不能为空".to_string());
+            }
+            let mut tags: Vec<String> = params
+                .get("tags")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.trim().trim_start_matches('#').to_string()))
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            for word in content.split_whitespace() {
+                if let Some(tag) = word.strip_prefix('#') {
+                    let t = tag.trim().to_string();
+                    if !t.is_empty() && !tags.contains(&t) {
+                        tags.push(t);
+                    }
+                }
+            }
+            let now = chrono::Utc::now().timestamp();
+            let memo = crate::models::QuickMemo {
+                id: uuid::Uuid::new_v4().to_string(),
+                content,
+                tags,
+                pinned: params.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false),
+                color: params
+                    .get("color")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("amber")
+                    .to_string(),
+                created_at: now,
+                updated_at: now,
+            };
+            {
+                let db = state.db.lock();
+                db.upsert_memo(&memo)?;
+            }
+            let _ = app.emit("memos-updated", ());
+            serde_json::to_value(memo).map_err(|e| e.to_string())
+        }
+
+        "memos.delete" => {
+            let id = params.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            if id.is_empty() {
+                return Err("missing memo id".to_string());
+            }
+            {
+                let db = state.db.lock();
+                db.delete_memo(id)?;
+            }
+            let _ = app.emit("memos-updated", ());
+            Ok(json!({ "deleted": id }))
+        }
+
+        "projects.list" => {
+            let list = state.db.lock().load_dev_projects();
+            serde_json::to_value(list).map_err(|e| e.to_string())
+        }
+
+        "projects.add" => {
+            let path = params
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if path.is_empty() || !std::path::Path::new(&path).is_dir() {
+                return Err(format!("项目目录不存在: {path}"));
+            }
+            let default_name = std::path::Path::new(&path)
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "未命名项目".to_string());
+            let proj = crate::models::DevProject {
+                id: uuid::Uuid::new_v4().to_string(),
+                name: params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or(default_name),
+                path,
+                cli_tool: params
+                    .get("cliTool")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("agy")
+                    .to_string(),
+                notes: params
+                    .get("notes")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                created_at: chrono::Utc::now().timestamp(),
+            };
+            {
+                let db = state.db.lock();
+                db.upsert_dev_project(&proj)?;
+            }
+            let _ = app.emit("projects-updated", ());
+            serde_json::to_value(proj).map_err(|e| e.to_string())
+        }
+
+        "projects.status" => {
+            let projects = state.db.lock().load_dev_projects();
+            let statuses: Vec<_> = projects
+                .iter()
+                .map(crate::picoclaw_agent::inspect_dev_project)
+                .collect();
+            serde_json::to_value(statuses).map_err(|e| e.to_string())
+        }
+
+        "ops.run" => {
+            let op = params.get("op").and_then(|v| v.as_str()).unwrap_or("disk_usage");
+            let proj_path = params.get("projectPath").and_then(|v| v.as_str());
+            let (title, detail) = crate::picoclaw_agent::run_safe_ops_action(op, proj_path)?;
+            Ok(json!({ "op": op, "summary": title, "detail": detail }))
         }
 
         _ => Err(format!("unknown bridge method: {method}")),

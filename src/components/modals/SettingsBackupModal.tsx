@@ -556,7 +556,7 @@ export const SettingsBackupModal: React.FC = () => {
               <>
                 <div className="rounded-[14px] bg-[var(--dg-subtle)] border border-[var(--dg-divider)] p-4 flex flex-col gap-3">
                   <div className="font-semibold text-[var(--dg-fg)]">一键空间排版预设</div>
-                  <div className="grid grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-2 gap-2.5">
                     <button
                       onClick={() => applyBuiltinLayout("bento")}
                       className="p-3 rounded-[12px] bg-[var(--dg-input-bg)] hover:bg-[var(--dg-hover)] border border-[var(--dg-divider)] text-left cursor-pointer transition-colors"
@@ -564,6 +564,15 @@ export const SettingsBackupModal: React.FC = () => {
                       <div className="font-bold text-[var(--dg-fg)]">经典 macOS Bento</div>
                       <div className="text-[10.5px] text-[var(--dg-fg-muted)] mt-0.5">
                         三列对称平衡，兼顾分类格子、卡片与日程
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => applyBuiltinLayout("compact")}
+                      className="p-3 rounded-[12px] bg-[var(--dg-input-bg)] hover:bg-[var(--dg-hover)] border border-emerald-500/35 text-left cursor-pointer transition-colors"
+                    >
+                      <div className="font-bold text-emerald-600">舒展低配防拥挤（小屏推荐）</div>
+                      <div className="text-[10.5px] text-[var(--dg-fg-muted)] mt-0.5">
+                        双列留白不挤占，隐藏重卡片降低 GPU/内存占用
                       </div>
                     </button>
                     <button
@@ -825,8 +834,8 @@ export const SettingsBackupModal: React.FC = () => {
                   <div className="p-3.5 flex items-center justify-between gap-4">
                     <div>
                       <div className="font-semibold text-[var(--dg-fg)]">Dock 图标栏目大小缩放</div>
-                      <div className="text-[11px] text-[var(--dg-fg-muted)]">
-                        自由调节底部 Dock 图标整体大小（默认 112% 更大更清晰）
+                      <div className="text-[11px] text-[var(--dg-fg-muted)] mt-0.5">
+                        自由调节底部 Dock 图标整体大小（图标过多时自动开启鼠标滚轮丝滑横向滚动，绝不压扁图标）
                       </div>
                     </div>
                     <div className="flex items-center gap-2.5 shrink-0 w-44">
@@ -843,6 +852,46 @@ export const SettingsBackupModal: React.FC = () => {
                         {Math.round((settings.dockScale ?? 1.12) * 100)}%
                       </span>
                     </div>
+                  </div>
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">
+                        Dock 中间运行/驻留应用数量上限
+                      </div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)] mt-0.5">
+                        防止打开太多软件导致 Dock 栏过长拥挤（默认 10 个，超出可滚轮横向滑动浏览）
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0 w-44">
+                      <input
+                        type="range"
+                        min={4}
+                        max={24}
+                        step={1}
+                        value={settings.dockMaxRunning ?? 10}
+                        onChange={(e) =>
+                          updateSettings({ dockMaxRunning: Number(e.target.value) })
+                        }
+                        className="flex-1 accent-[var(--dg-accent)]"
+                      />
+                      <span className="text-[11px] font-semibold tabular text-[var(--dg-accent-fg)] w-10 text-right">
+                        {settings.dockMaxRunning ?? 10} 个
+                      </span>
+                    </div>
+                  </div>
+                  <div className="p-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[var(--dg-fg)]">
+                        低配电脑省电轻量模式（Low-Spec Mode）
+                      </div>
+                      <div className="text-[11px] text-[var(--dg-fg-muted)] mt-0.5">
+                        关闭高开销实时背景模糊与 Dock 弹簧缩放阴影，降低后台巡检频次，老旧轻薄本也能丝滑流畅
+                      </div>
+                    </div>
+                    <AppleSwitch
+                      checked={settings.lowSpecMode ?? false}
+                      onChange={(v) => updateSettings({ lowSpecMode: v })}
+                    />
                   </div>
                   <div className="p-3.5 flex items-center justify-between gap-4">
                     <span className="font-semibold text-[var(--dg-fg)]">Dock 停靠边缘</span>
@@ -1038,7 +1087,7 @@ export const SettingsBackupModal: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <Terminal className="w-4 h-4 text-[var(--dg-accent)]" />
                       <span className="font-bold text-[var(--dg-fg)]">
-                        CLI & MCP 大模型工具接入（20 个原生能力）
+                        CLI & MCP 大模型工具接入（25 个原生能力 + 7 类资源）
                       </span>
                     </div>
                     <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#248A3D] font-semibold tabular">
@@ -1048,9 +1097,9 @@ export const SettingsBackupModal: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--dg-fg-muted)] leading-relaxed">
-                    支持在 <b>Antigravity / Claude Code / Cursor / Codex</b> 中通过标准 MCP 协议（JSON-RPC stdio）或
+                    原生暴露 <b>25 个 MCP 工具 + 7 类桌面资源</b>（JSON-RPC stdio）与
                     <code className="font-mono mx-1">deskgoat-cli.exe</code>
-                    直接控制 Windows 窗口、唤出托盘应用、读写待办/剪贴板、查询微信/新点未读消息、调节音量，或让外部大模型直接创作并召唤新 AI 桌面宠物。
+                    ，支持在 <b>Google Antigravity (agy) / PicoClaw / Claude Code / Cursor / Codex</b> 中直接控制窗口、唤出托盘、读写待办/随心记/剪贴板、追踪开发项目进度、执行安全运维巡检或现场创作 AI 桌面宠物。
                   </p>
                   <pre className="p-2.5 rounded-xl bg-[var(--dg-input-bg)] border border-[var(--dg-divider)] text-[10.5px] font-mono text-[var(--dg-fg-sec)] overflow-x-auto max-h-32">
                     {bridgeInfo
@@ -1065,7 +1114,7 @@ export const SettingsBackupModal: React.FC = () => {
                           2
                         )}
                   </pre>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       data-testid="copy-mcp-config-btn"
                       onClick={() => {
@@ -1086,6 +1135,12 @@ export const SettingsBackupModal: React.FC = () => {
                       className="flex-1 py-1.5 rounded-lg bg-[var(--dg-accent)] hover:opacity-90 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Copy className="w-3.5 h-3.5" /> 复制 MCP 配置 JSON
+                    </button>
+                    <button
+                      onClick={() => openModal("picoclaw_hub")}
+                      className="px-3 py-1.5 rounded-lg bg-[#FF4D4F]/12 hover:bg-[#FF4D4F] text-[#FF4D4F] hover:text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                    >
+                      🦞 打开小龙虾 & 合规 CLI 中心
                     </button>
                     <button
                       onClick={() => {

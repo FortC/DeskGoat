@@ -38,28 +38,29 @@
   - `lock` / `sleep` / `taskmgr` / `tray`：锁屏 / 熄屏 / 任务管理器 / 呼出原生托盘
   - `bd ` / `g ` / `gh ` / `bi `：直达百度 / Google / GitHub / B站搜索
 
-### 6. 放大悬浮弹簧 Dock 栏、即时通讯消息浮窗与智能切窗
-- **大尺寸自适应 Dock & 托盘镜像**：默认采用更饱满清晰的 Dock 图标（支持偏好设置 `85%–135%` 自由缩放与视口自动防溢出），底部中间同时容纳运行中窗口与后台托盘驻留应用；顶部 `38px` 菜单栏直接呈现更大更清晰的 `22px` Retina 托盘应用图标及 `360px` 大图标托盘弹窗。
-- **绝不重复新开已有软件**：通过 Win32 COM `IShellLinkW` 快捷方式解析与全进程/隐藏托盘窗口精准匹配引擎，点击 Dock 或托盘图标时优先将已运行的窗口（含最小化到系统托盘的微信、新点、QQ、VS Code 等）强制切回前台；右键菜单另提供「新建独立窗口」按需多开。
-- **毫秒级通讯未读提醒（浮窗横幅 + 桌宠气泡 + 红点动效）**：Win32 `HSHELL_FLASH` 钩子 `<5ms` 即时推送，融合窗口标题未读解析与 `wpndatabase.db` 通知增量监听（空闲 0% CPU / 0% GPU），同步触发右上角苹果风消息横幅、Dock/菜单栏脉冲红点角标及桌面宠物语音气泡联动，点击直达聊天窗口并清除未读。
-- **一键退回原生 Windows 模式（`Alt + Shift + W`）与安全退出**：可随时丝滑动画退回原生 Windows 桌面并进入 0% CPU 托盘待机，也可一键安全退出（自动摘除钩子、恢复任务栏与原生图标，`<150ms` 无残留退出）；顶部左侧菜单集成 Windows 账号、锁屏/睡眠/注销/重启/关机与系统高频工具入口。
+### 6. 大尺寸丝滑横向滚动 Dock、精准去重 IM 消息提醒与低配模式
+- **舒适图标不压扁 + 滚轮横向滚动 Dock**：内置「Dock 中间驻留应用数量上限」（默认 `10` 个，支持 `4–24` 自由调节）与规范化应用键严格去重（杜绝重复图标）；图标数量较多时自动启用中间轨道**鼠标滚轮丝滑横向滚动**与左右轻巧箭头，支持 `85%–135%` 图标缩放；顶部 `38px` 菜单栏直接展示 6 个大号 `22px` Retina 托盘图标。
+- **低配电脑省电模式 & 舒展防拥挤排版**：一键开启「低配电脑省电轻量模式（Low-Spec Mode）」关闭实时背景模糊与弹簧阴影、降低巡检频次；内置「舒展低配防拥挤」双列排版，小屏轻薄本同样流畅清爽。
+- **单条消息精准去重提醒（浮窗横幅 + 桌宠气泡 + 红点动效）**：通过 Win32 `HSHELL_FLASH` 闪烁防重合并 + `wpndatabase.db` 同桶去重 + 标题未读解析与单源推送门控，彻底消除办公软件（微信 / 新点即时通讯 / 企微 / QQ / 飞书 / 钉钉等）单条消息触发多条提示的问题；点击 Dock 或托盘智能唤出已有窗口绝不重复多开。
+- **一键退回原生 Windows 模式（`Alt + Shift + W`）与 `<150ms` 安全退出**：随时丝滑动画退回原生 Windows 桌面进入 0% CPU 托盘待机，顶部左侧菜单集成 Windows 账号、电源管理与原生系统工具入口。
 
-### 7. AI 桌面宠物工坊（8 款矢量萌宠）与 AI 智能对话入口
-- **8 款内置 Retina 矢量桌宠（零额外进程）**：内置小山羊 Goaty、星云猫 Mochi、极客机器人 Byte、元气柴犬 Kibo、**水豚鲁比 Capy**、**量子章鱼 Nova**、**赛博狐狸 Kitsune** 与 **云朵龙 Puff**，采用纯内联矢量 SVG + GPU 微动画（零额外 WebView2 进程、全屏自动 0% GPU 休眠），支持自由拖拽、缩放、抚摸互动与新消息联动播报。
-- **高自由度 AI 造宠与多轮迭代**：在「AI 桌面宠物工坊」中可自由组合画风（可爱萌系 / 赛博霓虹 / 像素复古 / 软萌流体 / 极简线条）与配饰标签，一句话生成安全清洗后的矢量桌宠与人设，并支持对已生成形象继续对话微调；亦支持外部大模型通过 MCP 工具直接创造桌宠。
-- **桌面级 AI 对话与控机助手（`Alt + P`）**：点击桌宠或按 `Alt + P` 展开毛玻璃流式对话窗，实时感知当前硬件状态与待办数，对话中可直接触发新建待办、调节音量、切换主题、整理桌面、打开系统工具或退回原生 Windows 模式。
+### 7. 整合轻量化「小龙虾 PicoClaw」运维整理引擎 + 9 款矢量萌宠 + 随心记
+- **第 9 款旗舰矢量桌宠「小龙虾 Pico」**：内置小龙虾 Pico、小山羊 Goaty、星云猫 Mochi、极客机器人 Byte、元气柴犬 Kibo、水豚鲁比 Capy、量子章鱼 Nova、赛博狐狸 Kitsune、云朵龙 Puff 共 **9 款**零额外进程 Retina 矢量桌宠，支持画风与配饰定制及 AI 多轮迭代造宠。
+- **桌宠三模合一抽屉（`Alt + P` / `Alt + M`）**：集 **`💬 AI 对话`**、**`🦞 小龙虾运维`** 与 **`📝 随心记`** 于一体。小龙虾支持**预览 → 安全归类 → 一键撤销还原**整理下载/文档/自定义文件夹（带 `.git` 与系统根目录安全护栏），以及磁盘空间、开发端口、`git status/log/pull` 与缓存清理巡检。
+- **随心记（Quick Memo）**：独立桌面毛玻璃小组件 + `Alt + M` 快捷键 + Spotlight `memo <内容>` + CLI/MCP 全打通，支持自动 `#标签` 归类、彩色标记、置顶、搜索与一键转为桌面待办。
 
-### 8. 原生 CLI & MCP Server（赋能外部 AI 大模型控制桌面）
-- **独立命令行工具（`deskgoat-cli.exe`）**：零依赖原生 Rust 控制台程序（启动 `<15ms`，同时支持 `DeskGoat.exe --cli`），通过经 256-bit 随机令牌鉴权的本地回环 IPC 桥接（`127.0.0.1:19784`，空闲 0% CPU）与运行中的 DeskGoat 实时交互（离线时自动降级读写 SQLite）：
+### 8. 合规外部 AI CLI 项目进度中心 + 原生 CLI & 25 工具 MCP Server
+- **合规接入官方原生 CLI 管理开发项目进度**：纯本地零配额展示已登记项目的 Git 分支、未提交改动、领先/落后提交与技术栈；严格调用本机官方安装的 **Google Antigravity CLI (`agy --print --mode plan`)**、**PicoClaw (`picoclaw agent -m`)**、**Claude Code**、**Codex**、**Gemini CLI**（零 Token 抓取、零后台轮询，安全合规），支持终端交互启动与一键官方 `agy mcp add deskgoat` 注册。
+- **独立命令行工具（`deskgoat-cli.exe`）与标准 MCP Server（25 工具 + 7 类资源）**：
   ```powershell
   deskgoat-cli status --json                    # 查看系统 CPU/内存/窗口与未读状态
+  deskgoat-cli memo-add "明天评审发布清单 #工作" # 快速写入随心记
   deskgoat-cli todo-add "18:00 评审发布清单"     # 快速添加桌面待办
+  deskgoat-cli project-status                   # 零配额巡检已登记开发项目 Git 进度
+  deskgoat-cli ops disk_usage                   # 运行小龙虾安全运维巡检
   deskgoat-cli pet-speak "该喝水休息一下啦~"     # 让桌面宠物弹出气泡提醒
-  deskgoat-cli windows                          # 列出运行中窗口
-  deskgoat-cli alerts                           # 查看通讯软件未读提醒
   deskgoat-cli mcp-config                       # 打印可直接粘贴的 MCP 客户端配置 JSON
   ```
-- **标准 MCP Server（20 个工具 + 5 类资源）**：原生实现 Model Context Protocol (`2024-11-05`) JSON-RPC 2.0 Stdio 服务端，可直接接入 **Claude Desktop、Cursor、Antigravity、Windsurf、Cline** 等 AI 客户端，让外部大模型读取桌面状态、切换窗口、管理待办与剪贴板、查询未读消息、调节音量/外观、操控甚至现场绘制全新的 AI 桌面宠物：
   ```json
   {
     "mcpServers": {
@@ -70,7 +71,6 @@
     }
   }
   ```
-  > 亦可在「系统偏好设置 → AI 模型引擎」一键复制当前本机绝对路径对应的 MCP 配置 JSON（或直接使用安装版 `DeskGoat.exe` 搭配 `"args": ["--mcp"]`）。
 
 ### 9. AI 创意卡片工坊、待办与离线农历日历
 - **AI 卡片工坊**：内置 6 款旗舰级桌面卡片，兼容 DeepSeek / 通义千问 / OpenAI / 智谱 / Kimi / 本地 Ollama，支持自然语言生成、对话迭代、HTML/CSS/JS 热编辑与安全沙盒运行。
@@ -82,8 +82,8 @@
 ## 安装
 
 ### 方式一：直接下载 Windows 安装包（推荐，内置灰度增量自动更新）
-- **高速直链（HTTPS）**：[DeskGoat_1.3.0_x64-setup.exe](https://www.clblog.online/dl/v1/installer/deskgoat/windows-x64/latest)
-- **GitHub Releases**：前往 [Releases 页面](https://github.com/FortC/DeskGoat/releases) 下载 `DeskGoat_1.3.0_x64-setup.exe`（标准安装版）、便携压缩包（内含 `deskgoat-cli.exe`）或独立 `deskgoat-cli.exe`。
+- **高速直链（HTTPS）**：[DeskGoat_1.4.0_x64-setup.exe](https://www.clblog.online/dl/v1/installer/deskgoat/windows-x64/latest)
+- **GitHub Releases**：前往 [Releases 页面](https://github.com/FortC/DeskGoat/releases) 下载 `DeskGoat_1.4.0_x64-setup.exe`（标准安装版）、便携压缩包（内含 `deskgoat-cli.exe`）或独立 `deskgoat-cli.exe`。
 - **应用内灰度增量更新**：安装后可在「系统偏好设置 → 关于与灰度更新」查看匿名灰度分组、切换 `stable` / `beta` 通道并一键差异块增量升级。
 
 > 运行环境：Windows 10 (1903+) / Windows 11 x64（系统自带 Microsoft Edge WebView2 运行时即可开箱使用）。
