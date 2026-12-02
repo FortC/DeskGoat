@@ -11,7 +11,6 @@ import {
   Mail,
   RefreshCw,
   Scale,
-  Sparkles,
   User,
 } from "lucide-react";
 import pkg from "../../../package.json";
@@ -124,9 +123,11 @@ export const AboutPanel: React.FC = () => {
     <div className="flex flex-col gap-4">
       {/* macOS About Hero Card */}
       <div className="rounded-[16px] bg-[var(--dg-subtle)] border border-[var(--dg-divider)] p-5 flex items-center gap-4">
-        <div className="w-14 h-14 rounded-[16px] bg-[#007AFF] flex items-center justify-center shadow-md shrink-0">
-          <Sparkles className="w-7 h-7 text-white" />
-        </div>
+        <img
+          src="/deskgoat-logo.png"
+          alt="DeskGoat"
+          className="w-14 h-14 rounded-[16px] shadow-md shrink-0"
+        />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
             <h3 className="text-[17px] font-bold tracking-[-0.02em] text-[var(--dg-fg)]">

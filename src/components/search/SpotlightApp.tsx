@@ -13,6 +13,8 @@ import {
   Power,
   Search,
   Sparkles,
+  StickyNote,
+  Terminal,
   Zap,
 } from "lucide-react";
 import { api, isTauri } from "../../lib/tauri";
@@ -147,6 +149,21 @@ export const SpotlightApp: React.FC = () => {
       return;
     }
 
+    if (item.kind === "create_cli_card") {
+      try {
+        const card = await api.generateCliToolCard(item.target, true);
+        if (card?.id) {
+          await api.triggerDesktopAction(`place_cli_card:${card.id}`);
+        } else {
+          await api.triggerDesktopAction("open_picoclaw_hub");
+        }
+      } catch {
+        await api.triggerDesktopAction("open_picoclaw_hub");
+      }
+      await api.hideSearchWindow();
+      return;
+    }
+
     if (item.kind === "action") {
       await api.triggerDesktopAction(item.target);
       await api.hideSearchWindow();
@@ -211,6 +228,10 @@ export const SpotlightApp: React.FC = () => {
         return <Power className={cls} />;
       case "create_todo":
         return <PlusCircle className={cls} />;
+      case "create_memo":
+        return <StickyNote className={cls} />;
+      case "create_cli_card":
+        return <Terminal className={cls} />;
       case "todo":
         return <CheckCircle2 className={cls} />;
       case "card":
@@ -239,12 +260,22 @@ export const SpotlightApp: React.FC = () => {
       file: "文件",
       calc: "计算器",
       create_todo: "速记待办",
+      create_memo: "随心记",
+      create_cli_card: "CLI 工具卡",
       todo: "待办",
       card: "AI 卡片",
       web: "网页",
       action: "指令",
     };
     return m[k] ?? k;
+  };
+
+  const applyPrefixChip = (prefix: string) => {
+    setQuery(prefix);
+    setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(prefix.length, prefix.length);
+    }, 10);
   };
 
   const themeClass =
@@ -266,8 +297,8 @@ export const SpotlightApp: React.FC = () => {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Spotlight 搜索应用/窗口/待办，cb 剪贴板，=计算，ts 时间戳..."
-            className="flex-1 bg-transparent text-[16px] font-normal tracking-[-0.01em] text-[var(--dg-fg)] placeholder:text-[var(--dg-fg-muted)] outline-none"
+            placeholder="搜应用/窗口/待办，或点下方指令：cli 建工具卡 / memo 随心记 / cb 剪贴板..."
+            className="flex-1 bg-transparent text-[15.5px] font-normal tracking-[-0.01em] text-[var(--dg-fg)] placeholder:text-[var(--dg-fg-muted)] outline-none"
           />
           {copiedHint ? (
             <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#34C759]/18 text-[#248A3D]">
@@ -278,6 +309,48 @@ export const SpotlightApp: React.FC = () => {
               ESC
             </kbd>
           )}
+        </div>
+
+        {/* 1-Click Quick Command Chips (Zero Prefix Memorization Needed!) */}
+        <div className="px-3.5 py-1.5 border-b border-[var(--dg-divider)] bg-[var(--dg-subtle)]/75 flex items-center gap-1.5 overflow-x-auto dg-dock-scroll shrink-0">
+          {(
+            [
+              { label: "🛠️ 建 CLI 卡", prefix: "cli " },
+              { label: "📝 随心记", prefix: "memo " },
+              { label: "✅ 速记待办", prefix: "todo " },
+              { label: "📋 剪贴板", prefix: "cb " },
+              { label: "⏱️ 时间戳", prefix: "ts" },
+            ] as const
+          ).map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              onClick={() => applyPrefixChip(chip.prefix)}
+              className="px-2 py-0.5 rounded-full bg-[var(--dg-input-bg)] hover:bg-[var(--dg-accent)] hover:text-white border border-[var(--dg-divider)] text-[10.5px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0"
+            >
+              {chip.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={async () => {
+              await api.triggerDesktopAction("open_picoclaw_hub");
+              await api.hideSearchWindow();
+            }}
+            className="px-2 py-0.5 rounded-full bg-[var(--dg-input-bg)] hover:bg-[#FF4D4F] hover:text-white border border-[var(--dg-divider)] text-[10.5px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0"
+          >
+            🦞 工具中心
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              await api.triggerDesktopAction("open_quick_guide");
+              await api.hideSearchWindow();
+            }}
+            className="px-2 py-0.5 rounded-full bg-[var(--dg-input-bg)] hover:bg-[var(--dg-accent)] hover:text-white border border-[var(--dg-divider)] text-[10.5px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0"
+          >
+            ❓ 快捷键
+          </button>
         </div>
 
         {/* Results */}

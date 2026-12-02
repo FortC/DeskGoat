@@ -233,9 +233,11 @@ export const SettingsBackupModal: React.FC = () => {
         <aside className="border-r border-[var(--dg-divider)] bg-[var(--dg-subtle)] p-3.5 flex flex-col gap-3">
           {/* Traffic lights & Brand */}
           <div className="px-1.5 pt-1 pb-1.5 flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-[10px] bg-[#007AFF] flex items-center justify-center shadow-sm">
-              <Sparkles className="w-4 h-4 text-white" />
-            </div>
+            <img
+              src="/deskgoat-logo.png"
+              alt="DeskGoat"
+              className="w-8 h-8 rounded-[10px] shadow-sm shrink-0"
+            />
             <div>
               <div className="text-[13.5px] font-bold tracking-[-0.015em] text-[var(--dg-fg)]">
                 系统偏好设置

@@ -110,7 +110,8 @@ export type ActiveModal =
   | "create_box"
   | "dock_manager"
   | "pet_studio"
-  | "picoclaw_hub";
+  | "picoclaw_hub"
+  | "quick_guide";
 
 export type PetChatTab = "chat" | "ops" | "memo";
 
@@ -1327,6 +1328,7 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
     const todos = cur.filter((w) => w.widgetType === "todo");
     const cals = cur.filter((w) => w.widgetType === "calendar");
     const memoWs = cur.filter((w) => w.widgetType === "memo");
+    const cliCardWs = cur.filter((w) => w.widgetType === "cli_tool_card");
 
     const next: WidgetRecord[] = [];
     let z = 1;
@@ -1545,8 +1547,8 @@ export const useDeskStore = create<DeskStore>((set, get) => ({
       );
     }
 
-    // Preserve any memo widgets not yet placed in non-compact layouts
-    for (const m of memoWs) {
+    // Preserve any memo & CLI tool card widgets not yet placed in non-compact layouts
+    for (const m of [...memoWs, ...cliCardWs]) {
       if (!next.some((w) => w.id === m.id)) {
         next.push({ ...m, zIndex: z++ });
       }

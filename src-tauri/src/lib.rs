@@ -43,6 +43,8 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let open_pet = MenuItem::with_id(app, "tray_pet", "🐾 唤醒 AI 桌面宠物对话 (Alt+P)", true, None::<&str>)?;
+    let open_memo = MenuItem::with_id(app, "tray_memo", "📝 随心记闪念记录 (Alt+M)", true, None::<&str>)?;
+    let open_picoclaw = MenuItem::with_id(app, "tray_picoclaw", "🦞 工具 CLI 卡片与小龙虾自动化", true, None::<&str>)?;
     let open_search = MenuItem::with_id(app, "tray_search", "🔍 快速搜索 (Alt+Space)", true, None::<&str>)?;
     let open_ai = MenuItem::with_id(app, "tray_ai", "✨ AI 创意卡片工坊", true, None::<&str>)?;
     let organize = MenuItem::with_id(app, "tray_organize", "🗂️ 一键智能整理桌面", true, None::<&str>)?;
@@ -61,6 +63,8 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         &[
             &toggle_native,
             &open_pet,
+            &open_memo,
+            &open_picoclaw,
             &open_search,
             &open_ai,
             &organize,
@@ -91,6 +95,12 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             }
             "tray_pet" => {
                 commands::trigger_desktop_action(app_handle.clone(), "open_pet_chat".to_string());
+            }
+            "tray_memo" => {
+                commands::trigger_desktop_action(app_handle.clone(), "open_quick_memo".to_string());
+            }
+            "tray_picoclaw" => {
+                commands::trigger_desktop_action(app_handle.clone(), "open_picoclaw_hub".to_string());
             }
             "tray_search" => {
                 commands::toggle_search_window_sync(app_handle.clone());

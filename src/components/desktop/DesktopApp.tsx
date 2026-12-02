@@ -16,6 +16,7 @@ import {
   Film,
   FolderKanban,
   HardDrive,
+  HelpCircle,
   Info,
   Layers,
   LayoutGrid,
@@ -68,6 +69,7 @@ import { SettingsBackupModal } from "../modals/SettingsBackupModal";
 import { DockManagerModal } from "../modals/DockManagerModal";
 import { PetStudioModal } from "../modals/PetStudioModal";
 import { PicoClawHubModal } from "../modals/PicoClawHubModal";
+import { QuickGuideModal } from "../modals/QuickGuideModal";
 import { api, isTauri } from "../../lib/tauri";
 import { BUILTIN_AI_PETS } from "../../lib/petPresets";
 import type {
@@ -99,6 +101,7 @@ export const DesktopApp: React.FC = () => {
   const openModal = useDeskStore((s) => s.openModal);
   const setPetChatOpen = useDeskStore((s) => s.setPetChatOpen);
   const placeMemoWidgetOnDesktop = useDeskStore((s) => s.placeMemoWidgetOnDesktop);
+  const placeCliToolCardOnDesktop = useDeskStore((s) => s.placeCliToolCardOnDesktop);
   const setTelemetry = useDeskStore((s) => s.setTelemetry);
   const setMediaPaused = useDeskStore((s) => s.setMediaPaused);
   const showToast = useDeskStore((s) => s.showToast);
@@ -462,7 +465,20 @@ export const DesktopApp: React.FC = () => {
           else if (act === "open_dock_manager") openModal("dock_manager");
           else if (act === "open_pet_studio") openModal("pet_studio");
           else if (act === "open_picoclaw_hub") openModal("picoclaw_hub");
-          else if (act === "open_quick_memo") {
+          else if (act === "open_quick_guide") openModal("quick_guide");
+          else if (act.startsWith("place_cli_card:")) {
+            const cardId = act.replace("place_cli_card:", "").trim();
+            if (cardId) {
+              api
+                .listCliToolCards()
+                .then((cards) => {
+                  useDeskStore.setState({ cliToolCards: cards });
+                  const found = cards.find((c) => c.id === cardId);
+                  if (found) placeCliToolCardOnDesktop(found);
+                })
+                .catch(() => {});
+            }
+          } else if (act === "open_quick_memo") {
             updateSettings({ petEnabled: true });
             setPetChatOpen(true, "memo");
           } else if (act === "open_pet_chat") {
@@ -493,9 +509,58 @@ export const DesktopApp: React.FC = () => {
     showToast,
     openModal,
     setPetChatOpen,
+    placeCliToolCardOnDesktop,
     updateSettings,
     autoOrganizeDesktop,
   ]);
+
+  // Press F1 anywhere on the desktop canvas to toggle the Quick Guide & Shortcuts overlay
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F1") {
+        e.preventDefault();
+        const cur = useDeskStore.getState().activeModal;
+        openModal(cur === "quick_guide" ? null : "quick_guide");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openModal]);
+
+  // Automatic viewport safety clamp on display/DPI resize so widgets never strand off-screen
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onResize = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        const vw = window.innerWidth || 1280;
+        const vh = window.innerHeight || 760;
+        if (vw < 640 || vh < 400) return;
+        const cur = useDeskStore.getState().widgets;
+        let changed = false;
+        const clamped = cur.map((w) => {
+          const maxX = Math.max(12, vw - Math.min(w.w, vw - 24) - 12);
+          const maxY = Math.max(46, vh - 96);
+          const nx = Math.max(12, Math.min(maxX, w.x));
+          const ny = Math.max(46, Math.min(maxY, w.y));
+          if (nx !== w.x || ny !== w.y) {
+            changed = true;
+            return { ...w, x: nx, y: ny };
+          }
+          return w;
+        });
+        if (changed) {
+          useDeskStore.setState({ widgets: clamped });
+          if (isTauri()) api.replaceAllWidgets(clamped).catch(() => {});
+        }
+      }, 420);
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
 
   // Auto-dismiss floating IM notification banner after user-configured duration (0% idle GPU!)
   useEffect(() => {
@@ -594,10 +659,10 @@ export const DesktopApp: React.FC = () => {
                     : "hover:bg-[var(--dg-hover)]"
                 }`}
               >
-                <span
-                  className={`w-2.5 h-2.5 rounded-full ${
-                    systemMenuOpen ? "bg-white" : "bg-[var(--dg-accent)]"
-                  }`}
+                <img
+                  src="/deskgoat-logo.png"
+                  alt="DeskGoat"
+                  className="w-4 h-4 rounded-[4px] shadow-xs shrink-0"
                 />
                 DeskGoat
                 <ChevronDown className="w-3 h-3 opacity-70" />
@@ -642,6 +707,20 @@ export const DesktopApp: React.FC = () => {
 
                   {/* DeskGoat Core Entries */}
                   <div className="flex flex-col gap-0.5 border-t border-[var(--dg-divider)] pt-1.5">
+                    <button
+                      onClick={() => {
+                        setSystemMenuOpen(false);
+                        openModal("quick_guide");
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--dg-accent)] hover:text-white flex items-center justify-between gap-2 text-left text-xs cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <HelpCircle className="w-3.5 h-3.5 text-[#007AFF]" /> 快捷指南与全局快捷键
+                      </span>
+                      <kbd className="text-[9.5px] px-1.5 py-0.5 rounded bg-[var(--dg-subtle)] font-mono opacity-80">
+                        F1
+                      </kbd>
+                    </button>
                     <button
                       onClick={() => {
                         setSystemMenuOpen(false);
@@ -1614,6 +1693,19 @@ export const DesktopApp: React.FC = () => {
             </div>
 
             <button
+              data-testid="menubar-guide-btn"
+              title="快捷指南与全局快捷键速查 (F1)"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeAllPopovers();
+                openModal("quick_guide");
+              }}
+              className="w-7.5 h-7.5 rounded-lg hover:bg-[var(--dg-hover)] flex items-center justify-center text-[var(--dg-fg)] cursor-pointer transition-colors"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+
+            <button
               data-testid="menubar-search-btn"
               title="Spotlight 快速搜索 (Alt+Space)"
               onClick={(e) => {
@@ -1909,6 +2001,7 @@ export const DesktopApp: React.FC = () => {
       {activeModal === "dock_manager" && <DockManagerModal />}
       {activeModal === "pet_studio" && <PetStudioModal />}
       {activeModal === "picoclaw_hub" && <PicoClawHubModal />}
+      {activeModal === "quick_guide" && <QuickGuideModal />}
 
       {/* Safe macOS Power & Account Action Confirmation Dialog */}
       {powerConfirm && (

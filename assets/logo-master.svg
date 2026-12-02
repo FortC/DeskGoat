@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- Outer rounded squircle clip so corners stay 100% crisp and transparent -->
+    <clipPath id="outerMask">
+      <rect x="44" y="44" width="936" height="936" rx="206" ry="206"/>
+    </clipPath>
+
+    <!-- Folded paper gradients in Preset #5 Steel Blue / Sky Blue / Cyan / Deep Navy -->
+    <linearGradient id="gNavy" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF"/>
+      <stop offset="52%" stop-color="#14326B"/>
+      <stop offset="100%" stop-color="#091A3A"/>
+    </linearGradient>
+
+    <linearGradient id="gSteel" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="48%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+
+    <linearGradient id="gSky" x1="0%" y1="15%" x2="100%" y2="85%">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="50%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+
+    <linearGradient id="gCyan" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="45%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#0E7490"/>
+    </linearGradient>
+
+    <linearGradient id="gPlaque" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#111318"/>
+      <stop offset="100%" stop-color="#050608"/>
+    </linearGradient>
+
+    <filter id="paperShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#041026" flood-opacity="0.34"/>
+    </filter>
+
+    <filter id="plaqueShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#020817" flood-opacity="0.52"/>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#outerMask)">
+    <!-- Base Deep Navy backing -->
+    <rect x="44" y="44" width="936" height="936" fill="url(#gNavy)"/>
+
+    <!-- Folded paper shard 1: Top-right luminous Cyan polygon -->
+    <path d="M 410 10 L 1010 30 L 995 620 L 490 480 Z"
+          fill="url(#gCyan)" filter="url(#paperShadow)"/>
+
+    <!-- Folded paper shard 2: Bottom-left bold Steel Blue polygon -->
+    <path d="M 10 360 L 660 440 L 580 1010 L 15 995 Z"
+          fill="url(#gSteel)" filter="url(#paperShadow)"/>
+
+    <!-- Folded paper shard 3: Top-left vibrant Sky Blue diagonal origami fold -->
+    <path d="M 15 15 L 675 20 L 460 540 L 10 470 Z"
+          fill="url(#gSky)" filter="url(#paperShadow)"/>
+
+    <!-- Folded paper shard 4: Bottom-right Deep Navy + Cobalt folded accent -->
+    <path d="M 520 510 L 1015 385 L 1015 1015 L 395 1015 Z"
+          fill="url(#gNavy)" filter="url(#paperShadow)"/>
+
+    <!-- Crisp top-right Cyan diagonal highlight ribbon (JetBrains layered paper depth) -->
+    <path d="M 650 20 L 1010 20 L 1010 370 L 760 270 Z"
+          fill="#38BDF8" opacity="0.55"/>
+
+    <!-- Subtle bottom-left luminous Ice Cyan edge crease -->
+    <path d="M 30 740 L 460 660 L 380 1005 L 30 1005 Z"
+          fill="#0EA5E9" opacity="0.45"/>
+
+    <!-- Subtle geometric paper fold specular edges -->
+    <path d="M 44 44 L 980 44 L 980 980 L 44 980 Z"
+          fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="6"/>
+  </g>
+
+  <!-- Center Solid Black Rounded Square Plaque -->
+  <g filter="url(#plaqueShadow)">
+    <rect x="206" y="206" width="612" height="612" rx="108" ry="108" fill="url(#gPlaque)"/>
+    <rect x="209" y="209" width="606" height="606" rx="105" ry="105"
+          fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="4"/>
+  </g>
+
+  <!-- Bold White Uppercase "DG" in Heavy Geometric Sans-Serif (pure precision SVG paths/text) -->
+  <text x="512" y="544"
+        text-anchor="middle"
+        fill="#FFFFFF"
+        font-family="'Segoe UI', 'Arial Black', 'Inter', 'Helvetica Neue', sans-serif"
+        font-weight="900"
+        font-size="296"
+        letter-spacing="-6">DG</text>
+
+  <!-- Short Thick White Horizontal Terminal Cursor Line Directly Beneath "DG" -->
+  <rect x="332" y="650" width="360" height="44" rx="10" ry="10" fill="#FFFFFF"/>
+</svg>

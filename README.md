@@ -86,8 +86,8 @@
 ## 安装
 
 ### 方式一：直接下载 Windows 安装包（推荐，内置灰度增量自动更新）
-- **高速直链（HTTPS）**：[DeskGoat_1.5.0_x64-setup.exe](https://www.clblog.online/dl/v1/installer/deskgoat/windows-x64/latest)
-- **GitHub Releases**：前往 [Releases 页面](https://github.com/FortC/DeskGoat/releases) 下载 `DeskGoat_1.5.0_x64-setup.exe`（标准安装版）、便携压缩包（内含 `deskgoat-cli.exe`）或独立 `deskgoat-cli.exe`。
+- **高速直链（HTTPS）**：[DeskGoat_1.5.1_x64-setup.exe](https://www.clblog.online/dl/v1/installer/deskgoat/windows-x64/latest)
+- **GitHub Releases**：前往 [Releases 页面](https://github.com/FortC/DeskGoat/releases) 下载 `DeskGoat_1.5.1_x64-setup.exe`（标准安装版）、便携压缩包（内含 `deskgoat-cli.exe`）或独立 `deskgoat-cli.exe`。
 - **应用内灰度增量更新**：安装后可在「系统偏好设置 → 关于与灰度更新」查看匿名灰度分组、切换 `stable` / `beta` 通道并一键差异块增量升级。
 
 > 运行环境：Windows 10 (1903+) / Windows 11 x64（系统自带 Microsoft Edge WebView2 运行时即可开箱使用）。

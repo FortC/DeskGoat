@@ -267,6 +267,26 @@ impl SearchEngine {
             }
         }
 
+        // 1.25 Instant Desktop CLI Tool Card generator: "cli Docker 面板" or "工具卡 端口排查"
+        if let Some(rest) = q
+            .strip_prefix("cli ")
+            .or_else(|| q.strip_prefix("CLI "))
+            .or_else(|| q.strip_prefix("工具卡 "))
+        {
+            let prompt = rest.trim();
+            if !prompt.is_empty() {
+                results.push(SearchResultItem {
+                    id: "quick:create_cli_card".to_string(),
+                    title: format!("🛠️ 生成并放置桌面 CLI 工具卡：{}", prompt),
+                    subtitle: "按 Enter 由 AI / 智能引擎生成原生工具卡片并立即放上桌面（0 额外进程）".to_string(),
+                    kind: "create_cli_card".to_string(),
+                    target: prompt.to_string(),
+                    icon_url: None,
+                    score: 9_996,
+                });
+            }
+        }
+
         // 1.3 PicoClaw Ops & Dev Project Hub shortcut
         if q_lower == "ops"
             || q_lower == "pico"
@@ -525,6 +545,24 @@ fn builtin_actions() -> Vec<SearchResultItem> {
             target: "tray".to_string(),
             icon_url: None,
             score: 140,
+        },
+        SearchResultItem {
+            id: "act:picoclaw_hub".to_string(),
+            title: "🦞 小龙虾自动化与工具 CLI 卡片中心".to_string(),
+            subtitle: "管理 Docker/FFmpeg/Git/自定义工具 CLI、生成桌面卡片与运维自动化 (cli / ops / picoclaw)".to_string(),
+            kind: "action".to_string(),
+            target: "open_picoclaw_hub".to_string(),
+            icon_url: None,
+            score: 192,
+        },
+        SearchResultItem {
+            id: "act:quick_guide".to_string(),
+            title: "❓ DeskGoat 快捷指南与全局快捷键速查 (F1)".to_string(),
+            subtitle: "查看全部全局快捷键、一键归位组件与高频快捷入口 (help / guide / 帮助 / 快捷键)".to_string(),
+            kind: "action".to_string(),
+            target: "open_quick_guide".to_string(),
+            icon_url: None,
+            score: 186,
         },
         SearchResultItem {
             id: "act:native_windows".to_string(),

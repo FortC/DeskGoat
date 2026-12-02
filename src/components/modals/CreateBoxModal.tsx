@@ -1,5 +1,15 @@
 import React, { useState } from "react";
-import { CalendarDays, CheckCircle2, FolderOpen, LayoutGrid, Plus, StickyNote, X } from "lucide-react";
+import {
+  CalendarDays,
+  CheckCircle2,
+  FolderOpen,
+  LayoutGrid,
+  Loader2,
+  Plus,
+  StickyNote,
+  Terminal,
+  X,
+} from "lucide-react";
 import { useDeskStore } from "../../store/useDeskStore";
 import { api, isTauri } from "../../lib/tauri";
 
@@ -8,6 +18,9 @@ const ACCENTS = ["#007AFF", "#34C759", "#FF9500", "#FF3B30", "#5856D6", "#5AC8FA
 export const CreateBoxModal: React.FC = () => {
   const addWidget = useDeskStore((s) => s.addWidget);
   const widgets = useDeskStore((s) => s.widgets);
+  const cliToolCards = useDeskStore((s) => s.cliToolCards);
+  const placeCliToolCardOnDesktop = useDeskStore((s) => s.placeCliToolCardOnDesktop);
+  const generateCliToolCardFromPrompt = useDeskStore((s) => s.generateCliToolCardFromPrompt);
   const openModal = useDeskStore((s) => s.openModal);
   const showToast = useDeskStore((s) => s.showToast);
 
@@ -15,6 +28,29 @@ export const CreateBoxModal: React.FC = () => {
   const [title, setTitle] = useState("我的快捷格子");
   const [accent, setAccent] = useState(ACCENTS[0]);
   const [folderPath, setFolderPath] = useState("");
+  const [cliPrompt, setCliPrompt] = useState("");
+  const [cliGenerating, setCliGenerating] = useState(false);
+
+  const handleQuickCliCard = async () => {
+    const q = cliPrompt.trim();
+    if (!q || cliGenerating) return;
+    if (!isTauri()) {
+      showToast("请在桌面端生成 CLI 工具卡片");
+      return;
+    }
+    setCliGenerating(true);
+    try {
+      const card = await generateCliToolCardFromPrompt(q, true);
+      if (card) {
+        setCliPrompt("");
+        openModal(null);
+      }
+    } catch (err: any) {
+      showToast(`生成 CLI 工具卡失败：${String(err)}`);
+    } finally {
+      setCliGenerating(false);
+    }
+  };
 
   const pickFolder = async () => {
     if (!isTauri()) {
@@ -224,6 +260,66 @@ export const CreateBoxModal: React.FC = () => {
                 农历日历
               </button>
             </div>
+          </div>
+
+          <div className="pt-3.5 border-t border-[var(--dg-divider)] flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-[var(--dg-fg-sec)] flex items-center gap-1.5">
+                <Terminal className="w-3.5 h-3.5 text-[#5856D6]" />
+                一句话生成桌面 CLI 工具卡片（0 额外进程）
+              </span>
+              <button
+                type="button"
+                onClick={() => openModal("picoclaw_hub")}
+                className="text-[10.5px] font-semibold text-[var(--dg-accent)] hover:underline cursor-pointer"
+              >
+                打开工具中心 →
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={cliPrompt}
+                onChange={(e) => setCliPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleQuickCliCard();
+                  }
+                }}
+                placeholder="例如：Docker 容器面板 / FFmpeg 转码 / Git 巡检"
+                className="flex-1 bg-[var(--dg-input-bg)] border border-[var(--dg-input-border)] rounded-lg px-3 py-1.5 text-xs text-[var(--dg-fg)] outline-none focus:border-[var(--dg-accent)]"
+              />
+              <button
+                type="button"
+                disabled={!cliPrompt.trim() || cliGenerating}
+                onClick={handleQuickCliCard}
+                className="px-3 py-1.5 rounded-lg bg-[#5856D6] hover:opacity-90 disabled:opacity-45 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                {cliGenerating ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Terminal className="w-3.5 h-3.5" />
+                )}
+                生成上桌
+              </button>
+            </div>
+            {cliToolCards.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {cliToolCards.slice(0, 4).map((card) => (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={async () => {
+                      await placeCliToolCardOnDesktop(card);
+                      openModal(null);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-[var(--dg-subtle)] hover:bg-[var(--dg-accent)] hover:text-white border border-[var(--dg-divider)] text-[10.5px] font-medium transition-colors cursor-pointer"
+                  >
+                    {card.icon || "🛠️"} {card.title}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </form>
       </div>

@@ -149,6 +149,21 @@ export const DesktopPetWidget: React.FC = () => {
     }
   }, [settings.petX, settings.petY]);
 
+  useEffect(() => {
+    const clampToViewport = () => {
+      const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+      const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+      setPos((prev) => {
+        const nx = Math.max(8, Math.min(vw - petSize - 8, prev.x));
+        const ny = Math.max(44, Math.min(vh - petSize - 68, prev.y));
+        return nx === prev.x && ny === prev.y ? prev : { x: nx, y: ny };
+      });
+    };
+    clampToViewport();
+    window.addEventListener("resize", clampToViewport);
+    return () => window.removeEventListener("resize", clampToViewport);
+  }, [petSize]);
+
   const [hopping, setHopping] = useState(false);
   const [speechBubble, setSpeechBubble] = useState<string | null>(null);
   const [messages, setMessages] = useState<PetChatMessage[]>([]);
@@ -1198,6 +1213,48 @@ export const DesktopPetWidget: React.FC = () => {
               </button>
             )}
             <div ref={chatEndRef} />
+          </div>
+
+          {/* Persistent 1-Click Usability Quick Bar above Chat Input */}
+          <div className="shrink-0 px-2.5 py-1.5 border-t border-[var(--dg-divider)] bg-[var(--dg-subtle)]/70 flex items-center gap-1 overflow-x-auto dg-dock-scroll">
+            <button
+              type="button"
+              onClick={() => {
+                setInput("生成 CLI 工具卡片：");
+                setTimeout(() => inputRef.current?.focus(), 10);
+              }}
+              className="px-2 py-0.5 rounded-full bg-[var(--dg-input-bg)] hover:bg-[#5856D6] hover:text-white border border-[var(--dg-divider)] text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0"
+            >
+              🛠️ 建 CLI 卡
+            </button>
+            <button
+              type="button"
+              onClick={() => setPetChatOpen(true, "ops")}
+              className="px-2 py-0.5 rounded-full bg-[var(--dg-input-bg)] hover:bg-[#FF4D4F] hover:text-white border border-[var(--dg-divider)] text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0"
+            >
+              🦞 自动化
+            </button>
+            <button
+              type="button"
+              onClick={() => setPetChatOpen(true, "memo")}
+              className="px-2 py-0.5 rounded-full bg-[var(--dg-input-bg)] hover:bg-[#FF9500] hover:text-white border border-[var(--dg-divider)] text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0"
+            >
+              📝 随心记
+            </button>
+            <button
+              type="button"
+              onClick={() => autoOrganizeDesktop()}
+              className="px-2 py-0.5 rounded-full bg-[var(--dg-input-bg)] hover:bg-[#34C759] hover:text-white border border-[var(--dg-divider)] text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0"
+            >
+              🧹 整理桌面
+            </button>
+            <button
+              type="button"
+              onClick={() => openModal("picoclaw_hub")}
+              className="px-2 py-0.5 rounded-full bg-[var(--dg-input-bg)] hover:bg-[var(--dg-accent)] hover:text-white border border-[var(--dg-divider)] text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0"
+            >
+              ⚙️ 工具中心
+            </button>
           </div>
 
           {/* Input Bar */}

@@ -1,6 +1,6 @@
 [package]
 name = "deskgoat"
-version = "1.5.0"
+version = "1.5.1"
 description = "DeskGoat — Ultra-fast Rust Desktop Assistant for Windows 10/11"
 authors = ["Caoyuhao <1245507952@qq.com>"]
 license = "MIT"
